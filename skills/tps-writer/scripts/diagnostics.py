@@ -5,7 +5,8 @@ import re
 
 import quickpizza
 from batch_run import reconcile, run_plan, sha256
-from preflight import RULES, diagnostic_history, digest, resend_risk
+from approval import Approval, digest, resend_risk
+from preflight import RULES
 
 
 def combination(target, user):
@@ -22,14 +23,18 @@ def observed(sample):
         return "已阻止跳转。请核对原始请求的同源跳转约定"
     message = sample["failureMessage"]
     shape = re.search(
-        r"实测 (字符串|缺失|null|对象|布尔值 (?:true|false)|无效 JSON|非零数值|数值|空数组|含非字符串的数组|存在登录失效提示)$",
+        r"实测 (字符串|缺失|null|对象|布尔值 (?:true|false)|无效 JSON|非零数值|数值(?: 0)?"
+        r"|空数组|非空数组|非空字符串数组|含非字符串的数组|存在登录失效提示|未判定)$",
         message or "",
     )
     detail = f"HTTP {status}"
     if shape:
         detail += "，" + shape[0]
-    if "登录失效" in detail:
-        return detail + "。请核对身份与会话有效性"
+        if shape[1] == "存在登录失效提示":
+            return detail + "。请核对身份与会话有效性"
+        if shape[1] in ("无效 JSON", "未判定"):
+            return detail + "。请核对响应格式及是否返回登录页"
+        return detail + "。请核对顶层字段类型和取值，判据变更须先确认"
     return detail + "。请核对服务实现与接口约定，判据变更须先确认"
 
 
@@ -56,11 +61,13 @@ def failure_lines(out, record):
             pair = combination(sample["target"], sample["account_no"])
             rule = rules.get(sample["target"], "请核对原始清单")
             lines.append(f"- {pair} · 原判据为 {rule}。{observed(sample)}。")
+    if record.get("repeated"):
+        lines.append("、".join(record["repeated"]) + " " + STOP)
     lines.append("按编号对照原始 cURL、JMX、实收特征、同轮 JTL 和本地引擎日志。修复后另存新轮整批复验。")
     return lines
 
 
-STOP = "已对照原轮与单选结果，同一症状重复，停止重发。待补服务端记录、脱敏响应样例或修复依据。"
+STOP = "已对照前后两轮结果，同一症状重复，停止重发。待补服务端记录、脱敏响应样例或修复依据。"
 
 
 def symptom(record, target):
@@ -111,8 +118,8 @@ def diagnostic_scope(args):
         and not quickpizza.verify_bindings(source, record)
     ):
         raise ValueError
-    state, attempt = diagnostic_history(source, target["id"])
-    state.setdefault("last", symptom(record, target["id"]))
+    history = Approval.load(source, manifest["scope_sha256"])
+    state = dict(history.targets[target["id"]])
     evidence = sha256(args.new_evidence) if args.new_evidence else None
     if args.new_evidence and (not evidence or not args.new_evidence.stat().st_size):
         raise ValueError
@@ -123,7 +130,7 @@ def diagnostic_scope(args):
         or resend_risk(record, [target])
     )
     state["stop"] = state.get("repeat") and (not evidence or evidence in state.get("seen", []))
-    state["attempt"] = attempt
+    state["history"] = history
     state["original"] = [s for s in record["samples"] if s["target"] == target["id"] and not s["success"]]
     return (
         dict(
@@ -133,7 +140,7 @@ def diagnostic_scope(args):
             resend_uncertain=risk,
             original_sha256=sha256(original),
             plan_sha256=record["sha256_before"],
-            diagnostic_no=int(attempt.stem),
+            diagnostic_no=history.revision + 1,
             evidence_sha256=evidence,
         ),
         files,
@@ -155,7 +162,10 @@ def diagnose(args):
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         (out / "preflight.status").write_text("blocked\n", encoding="utf8")
         return finish(
-            ["诊断未执行，暂不可交接。请核对目标编号、原轮授权、JMX、身份、新证据和记录完整性。"], 2
+            [
+                "诊断未执行，暂不可交接。请核对目标编号、原轮授权、JMX、身份、新证据和记录完整性，核实重发风险后重新确认。"
+            ],
+            2,
         )
     target = scope["targets"][0]
     token = digest(scope)
@@ -192,29 +202,15 @@ def diagnose(args):
         return finish(lines, 2 if blocked else 0)
     if not args.execute:
         return finish([*lines, "诊断范围已确认，未执行。"], 0)
-    # Reserve one attempt before launching. Concurrent runs cannot consume the same approval.
-    attempt = state["attempt"]
+    history = state["history"]
     try:
-        attempt.parent.mkdir(parents=True, exist_ok=True)
-        with attempt.open("x", encoding="utf8") as f:
-            json.dump({"risk": True, "repeat": True}, f)
-    except OSError:
-        return finish([*lines, "未执行。请核对原轮下的本地诊断记录。"], 2)
+        history.reserve()
+    except (OSError, ValueError):
+        (out / "preflight.status").write_text("blocked\n", encoding="utf8")
+        return finish([*lines, "未执行。授权记录已变化或尚未完成，请核实重发风险后重新确认。"], 2)
     record = run_plan(args, args.from_run / "plan.jmx", files, scope["expected"], scope["selection"])
-    last = symptom(record, args.diagnose)
-    repeated = bool(last and last == state.get("last"))
-    seen = state.get("seen", []) + ([scope["evidence_sha256"]] if args.new_evidence else [])
-    attempt.write_text(
-        json.dumps(
-            dict(
-                last=last,
-                repeat=repeated,
-                seen=seen,
-                risk=resend_risk(record, [target]),
-            )
-        ),
-        encoding="utf8",
-    )
+    history.finish(record, [target], scope["evidence_sha256"])
+    repeated = history.targets[args.diagnose]["repeat"]
     for sample in record["samples"]:
         result = "通过" if sample["success"] else "失败"
         lines.append(

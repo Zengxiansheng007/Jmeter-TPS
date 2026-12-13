@@ -19,8 +19,10 @@ assert !group.isEnabled()
 def children = tree.getTree(plan).getTree(group)
 def defaults = children.list().find { it.name == 'HTTP 请求默认值' }
 def requests = children.list().findAll { it instanceof HTTPSamplerProxy }
-assert requests*.getPath() == ['/api/quotes', '/api/ratings']
-assert requests*.getMethod() == ['GET', 'GET']
+def ports = new groovy.json.JsonSlurper().parseText(args[3])
+assert requests.size() == ports.size()
+assert requests.take(2)*.getPath() == ['/api/quotes', '/api/ratings']
+assert requests.every { it.getMethod() == 'GET' }
 SwingUtilities.invokeAndWait {
     def defaultEditor = new HttpDefaultsGui()
     defaultEditor.configure(defaults)
@@ -29,12 +31,13 @@ SwingUtilities.invokeAndWait {
     assert edited.getPropertyAsString('HTTPSampler.port') == args[2]
     new TestPlanGui().configure(plan)
     new ThreadGroupGui().configure(group)
-    for (def request : requests) {
+    requests.eachWithIndex { request, i ->
         def editor = new HttpTestSampleGui()
         editor.configure(request)
         def copied = new HTTPSamplerProxy()
         editor.modifyTestElement(copied)
         assert copied.getPath() == request.getPath()
+        assert copied.getPropertyAsString('HTTPSampler.port') == ports[i]
         assert copied.getMethod() == 'GET'
         new HeaderPanel().configure(children.getTree(request).list().first())
         println 'GUI round-trip ' + copied.getName() + ' ' + copied.getPath()

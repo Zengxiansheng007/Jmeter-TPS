@@ -193,14 +193,42 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
                 self.assertNotIn(b"LOCAL_", file.read_bytes())
 
     @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
-    def test_quickpizza_authorization_covers_preparation_and_all_pairs_without_sending(self):
-        text = (
-            f"查询披萨语录\ncurl '{self.base}/api/quotes'\n" f"查询我的评分\ncurl '{self.base}/api/ratings'\n"
+    def test_official_ratings_cannot_use_generic_identity_and_quotes_require_guest_rule(self):
+        # These public URLs are only ever parsed offline. No authorization or execution.
+        data = self.submit(
+            "评分\ncurl 'https://quickpizza.grafana.com/api/ratings'\n"
+            "语录\ncurl 'https://QuickPizza.Grafana.com:443/api/quotes'\n",
+            "--login-target",
+            "T01",
+            "--rule",
+            "T01=ratings",
+            "--login-target",
+            "T02",
+            "--rule",
+            "T02=success",
+            "--accounts-stdin",
+            stdin="cookie\nsid=SYNTHETIC_ROW\n",
+            code=2,
         )
-        pending = self.submit(text, "--quickpizza")
+        self.assertFalse(data["authorized"])
+        self.assertIn("T01", self.summary)
+        self.assertIn("--quickpizza", self.summary)
+        self.assertIn("两个不同", self.summary)
+        self.assertTrue(
+            any("T02" in error and "访客" in error and "quotes" in error for error in data["errors"])
+        )
+        self.assertNotIn("SYNTHETIC_ROW", self.summary)
+        self.assertFalse((self.out / "preparation.json").exists())
+        self.submit(
+            "语录\ncurl 'https://quickpizza.grafana.com/api/quotes'\n",
+            "--guest-target",
+            "T01",
+            "--rule",
+            "T01=quotes",
+        )
         self.assertEqual(self.status, "pending")
-        self.assertFalse(pending["authorized"])
-        self.assertTrue(pending["quickpizza"])
+
+    def check_editor_ports(self, default_port, ports):
         home = Path(JMETER).resolve().parents[1]
         classpath = os.pathsep.join(str(home / d / "*") for d in ("bin", "lib", "lib/ext"))
         java = shutil.which("java") or "java"
@@ -217,7 +245,8 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
                 Path(__file__).with_name("r1_preflight_gui.groovy"),
                 home,
                 self.out / "draft.jmx",
-                self.base.split(":")[-1],
+                default_port,
+                json.dumps(ports),
             ],
             capture_output=True,
             encoding="utf8",
@@ -225,6 +254,37 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
             cwd=self.root,
         )
         self.assertEqual(gui.returncode, 0, gui.stderr + gui.stdout)
+
+    @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
+    def test_default_ports_visible_in_editor_only_override_for_exceptions(self):
+        for scheme, port, other, alternate in (
+            ("https", "443", "http", "80"),
+            ("http", "80", "https", "443"),
+        ):
+            with self.subTest(protocol=scheme):
+                self.submit(
+                    f"语录\ncurl '{scheme}://127.0.0.1/api/quotes'\n"
+                    f"评分\ncurl '{scheme}://127.0.0.1:{port}/api/ratings'\n"
+                    f"协议例外\ncurl '{other}://127.0.0.1/other'\n"
+                    f"端口例外\ncurl '{scheme}://127.0.0.1:8443/custom'\n",
+                    *[
+                        v
+                        for n in range(1, 5)
+                        for v in ("--guest-target", f"T{n:02d}", "--rule", f"T{n:02d}=success")
+                    ],
+                )
+                self.check_editor_ports(port, ["", "", alternate, "8443"])
+
+    @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
+    def test_quickpizza_authorization_covers_preparation_and_all_pairs_without_sending(self):
+        text = (
+            f"查询披萨语录\ncurl '{self.base}/api/quotes'\n" f"查询我的评分\ncurl '{self.base}/api/ratings'\n"
+        )
+        pending = self.submit(text, "--quickpizza")
+        self.assertEqual(self.status, "pending")
+        self.assertFalse(pending["authorized"])
+        self.assertTrue(pending["quickpizza"])
+        self.check_editor_ports(self.base.split(":")[-1], ["", ""])
         self.assertEqual(pending["expected"], [["T01", "guest"], ["T02", "1"], ["T02", "2"]])
         for hint in (
             "登录准备",
@@ -283,6 +343,26 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
         refused = self.submit(text, *options, "--approval", prior, code=2)
         self.assertFalse(refused["authorized"])
         self.assertIn("账号", " ".join(refused["errors"]))
+
+    @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
+    def test_ambiguous_link_text_reports_each_row_and_retains_only_valid_aliases(self):
+        url = self.base + "/search?q=a"
+        data = self.submit(
+            f"查询\ncurl '{url}' \\\n  -H 'X-Source: mobile'\n"
+            f"[{self.base}/other]({url})\n"
+            f"| 表格别名 | [{self.base}/other]({url}) |\n"
+            f"[检索]({url})\n| 同址 | [{url}]({url}) |\n",
+            "--guest-target",
+            "T01",
+            "--rule",
+            "T01=success",
+            code=2,
+        )
+        self.assertEqual(self.status, "blocked")
+        self.assertEqual(data["targets"][0]["titles"], ["查询", "检索", "同址"])
+        for row in (4, 5):
+            self.assertIn(f"第 {row} 行：链接文字与实际地址不同", self.summary)
+        self.assertEqual(len(ET.parse(self.out / "draft.jmx").findall(".//HTTPSamplerProxy")), 1)
 
     def test_markdown_wrapped_url_and_unsafe_material_do_not_break_the_draft(self):
         url = self.base + "/api/search?x=1"

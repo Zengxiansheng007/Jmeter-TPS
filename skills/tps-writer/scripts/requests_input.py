@@ -115,6 +115,13 @@ def checked_title(label, number, errors):
     return label
 
 
+def markdown_link(text):
+    link = re.fullmatch(r"\[([^]]+)\]\((https?://[^)]+)\)", text)
+    if link and link[1].strip().lower().startswith(("https://", "http://")) and link[1] != link[2]:
+        raise ValueError("链接文字与实际地址不同，请提供唯一地址")
+    return link
+
+
 def parse_one(command, title, captured):
     if INVALID_TEXT.search(command) or any(x in command for x in ("${", "$(", chr(96))):
         raise ValueError("需要静态文本，不能使用动态表达式")
@@ -128,10 +135,8 @@ def parse_one(command, title, captured):
     encoding = "UTF-8"
     captured_session = ""
     for arg in tokens:
-        link = re.fullmatch(r"\[([^]]+)\]\((https?://[^)]+)\)", arg)
+        link = markdown_link(arg)
         if link:
-            if link[1].startswith(("https://", "http://")) and link[1] != link[2]:
-                raise ValueError("链接文字与实际地址不同，请提供唯一地址")
             arg = link[2]
         if arg in ("-L", "--location"):
             follow = True
@@ -275,8 +280,11 @@ def parse_requests(text, captured):
     errors: list[str] = []
     links: list[tuple[str, str]] = []
     title = None
-    for number, raw in enumerate(re.sub(r"[\\^]\r?\n", "", text).splitlines(), 1):
-        line = raw.strip()
+    next_line = 1
+    for raw in re.split(r"(?<![\\^])\n", text):
+        number = next_line
+        next_line += raw.count("\n") + 1
+        line = re.sub(r"[\\^]\n", "", raw).strip()
         if not line or line.startswith(chr(96) * 3):
             continue
         if line.startswith("|"):
@@ -288,7 +296,12 @@ def parse_requests(text, captured):
                 continue
             title, line = cells
             title = checked_title(title, number, errors)
-        link = re.fullmatch(r"\[([^]]+)\]\((https?://[^)]+)\)", line)
+        try:
+            link = markdown_link(line)
+        except ValueError as error:
+            errors.append(f"第 {number} 行：{error}")
+            title = None
+            continue
         if link or line.startswith(("https://", "http://")):
             url = link[2] if link else line
             aliases = [title] if title else []

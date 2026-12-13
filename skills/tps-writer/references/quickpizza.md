@@ -12,7 +12,7 @@ curl 'https://quickpizza.grafana.com/api/quotes' -H 'Accept: application/json'
 curl 'https://quickpizza.grafana.com/api/ratings' -H 'Accept: application/json'
 ```
 
-Agent 通过已获授权的只读渠道把[固定版本的练习数据原文件](https://raw.githubusercontent.com/grafana/quickpizza/3877d1afb0b446df042b0e88dcc6c783b7f9a8d5/k6/foundations/data/users.json)按原始字节保存到本机私有目录，例如 `.private/users.json`。不要展示内容、粘贴进命令或提交文件。Writer 按 Git blob `681411efe4bfc390aa639732f618bd11bc90b876` 校验完整文件，只取前两条，按原顺序编号。文件缺失、版本不符、身份缺失或重复均应先补齐。不要改试其他账号、注册新用户或要求用户提供 Cookie。
+Agent 通过已获授权的只读渠道把[固定版本的练习数据原文件](https://raw.githubusercontent.com/grafana/quickpizza/3877d1afb0b446df042b0e88dcc6c783b7f9a8d5/k6/foundations/data/users.json)按原始字节保存到本机私有目录，例如 `.private/users.json`。不要展示内容、粘贴进命令或提交文件。Writer 按 Git blob `681411efe4bfc390aa639732f618bd11bc90b876` 校验完整文件，只取前两条，按原顺序编号。文件缺失、版本不符、身份缺失或重复均应先补齐。不要改试其他账号、注册新用户或要求用户提供 Cookie。官方评分查询不得改用通用账号文件。单独提供官方语录查询时，使用访客和 `quotes` 判据。
 
 ## 确认与执行
 

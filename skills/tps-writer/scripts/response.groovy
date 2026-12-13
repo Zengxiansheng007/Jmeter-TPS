@@ -34,6 +34,7 @@ def expiry = ~/(?ix)
     (?:登[录入](?:状态|态|信息|凭证|会话)?|会话)(?:已|已经)?(?:失效|过期|超时)
     | 未登[录入] | 请(?:先|重新)登[录入]
     | \b(?:login|session|token)\s+(?:(?:has|is)\s+)?(?:expired|invalid|timed\s+out)\b
+    | \b(?:expired|invalid|timed\s+out)\s+(?:(?:access|refresh)\s+)?(?:login|session|token)\b
     | \b(?:please\s+(?:log|sign)\s*in|not\s+logged\s+in|login\s+required)\b
 /
 boolean hasHint(node, pattern) {

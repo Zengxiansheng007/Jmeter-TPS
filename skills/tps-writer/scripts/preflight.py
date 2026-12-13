@@ -1,12 +1,12 @@
 """Offline request intake. Keep collected errors alongside usable targets."""
 
 from dataclasses import dataclass, field
-import hashlib
 import json
 from urllib.parse import urlsplit
 
 import quickpizza
 from accounts import read_column
+from approval import Approval, digest
 from plan import generate
 from privacy import reject_exposed
 from requests_input import Target, parse_requests
@@ -30,8 +30,13 @@ class Batch:
     profiles: quickpizza.Profiles | None = field(default=None, repr=False)
     quickpizza: bool = False
     authorized: bool = False
+    approval: Approval | None = None
     scope_sha256: str = ""
     captured: set[str] = field(default_factory=set, repr=False)
+
+
+def official_site(url):
+    return f"{url.scheme}://{url.hostname.rstrip('.')}" == quickpizza.OFFICIAL and url.port in (None, 443)
 
 
 def pizza_defaults(batch, guests, accounts, rules):
@@ -39,10 +44,7 @@ def pizza_defaults(batch, guests, accounts, rules):
     for target in batch.targets:
         url = urlsplit(target.url)
         environments.add((url.scheme, url.hostname, url.port))
-        public = (
-            url.scheme == "https" and url.hostname == "quickpizza.grafana.com" and url.port in (None, 443)
-        )
-        if not public and url.hostname not in ("localhost", "127.0.0.1", "::1"):
+        if not official_site(url) and url.hostname not in ("localhost", "127.0.0.1", "::1"):
             batch.errors.append(f"{target.id} QuickPizza 仅适用于官方演示站或本机受控站")
         if target.method != "GET" or url.path not in ("/api/quotes", "/api/ratings"):
             batch.errors.append(f"{target.id} QuickPizza 仅支持语录与评分的 GET 查询")
@@ -73,6 +75,22 @@ def classify(batch, args):
     if (guests | accounts | set(rules)) - targets.keys():
         batch.errors.append("有编号未匹配目标，请按本次清单重新核对身份和判据")
     for label, target in targets.items():
+        url = urlsplit(target.url)
+        if not batch.quickpizza and official_site(url):
+            if url.path == "/api/ratings":
+                batch.errors.append(
+                    f"{label} 官方评分查询须使用 --quickpizza 和 --quickpizza-users，"
+                    "按语录、评分顺序提供两条 GET 请求，授权后分别登录两个不同的演示账号"
+                )
+                continue
+            if url.path == "/api/quotes" and (
+                target.method != "GET"
+                or label not in guests
+                or label in accounts
+                or rules.get(label) != {"quotes"}
+            ):
+                batch.errors.append(f"{label} 官方语录查询须使用访客 GET 和 quotes 判据，请核对 --quickpizza")
+                continue
         if (label in guests) == (label in accounts):
             batch.errors.append(f"{label} 请确认唯一身份，指定 --guest-target 或 --login-target")
         else:
@@ -144,11 +162,6 @@ def describe(target):
     )
 
 
-def digest(value):
-    canonical = json.dumps(value, sort_keys=True, separators=(",", ":")).encode("utf8")
-    return hashlib.sha256(canonical).hexdigest()
-
-
 def differences(previous, scope):
     reasons = []
     before, after = previous["targets"], scope["targets"]
@@ -172,27 +185,6 @@ def differences(previous, scope):
     return reasons
 
 
-def resend_risk(record, targets):
-    """A previous read-only approval cannot settle a missing or timed-out result."""
-    labels = {t["id"] for t in targets}
-    return (
-        any(t["method"] not in ("GET", "HEAD", "OPTIONS") for t in targets)
-        or record.get("exit_code") != 0
-        or any(target in labels for target, _ in record["missing"])
-        or any(
-            s["target"] in labels and (s["timeout_state"] or s["responseCode"] == "NO_HTTP")
-            for s in record["samples"]
-        )
-    )
-
-
-def diagnostic_history(source, target):
-    trail = source / ".private" / "diagnosis" / target
-    attempts = sorted(trail.glob("*.json"))
-    state = json.loads(attempts[-1].read_bytes()) if attempts else {}
-    return state, trail / f"{len(attempts) + 1:06d}.json"
-
-
 def reuse_approval(batch, args, scope):
     try:
         previous = json.loads(args.approval.read_text(encoding="utf-8-sig"))
@@ -205,25 +197,6 @@ def reuse_approval(batch, args, scope):
             if args.resend_uncertain:
                 batch.errors.append("重发安全性不明，请确认本次重发风险后重新授权")
             elif previous["scope_sha256"] == batch.scope_sha256:
-                source = args.approval.parent / "result/execution.json"
-                preparation = args.approval.parent / "preparation.json"
-                if preparation.exists() and (
-                    not source.exists() or json.loads(preparation.read_bytes()).get("ready") is not True
-                ):
-                    batch.errors.append("上轮登录准备中断或未完成，请核实登录结果与重发风险后重新确认")
-                    return
-                if source.exists() and resend_risk(
-                    json.loads(source.read_text(encoding="utf8")), scope["targets"]
-                ):
-                    batch.errors.append(
-                        "上轮有未确定结果或非只读请求，请用 --resend-uncertain 重新确认重发风险"
-                    )
-                    return
-                for item in scope["targets"]:
-                    state, _ = diagnostic_history(args.approval.parent, item["id"])
-                    if state.get("repeat") or state.get("risk"):
-                        batch.errors.append(f"{item['id']} 诊断后须先补证据、核实重发风险并重新确认")
-                        return
                 batch.authorized = True
                 return
             else:
@@ -253,6 +226,27 @@ def authorize(batch, args, text):
                 batch.errors.append("输入范围、身份或判据与授权摘要不符，请核对后重新确认")
         elif args.approval is not None:
             reuse_approval(batch, args, scope)
+    if batch.authorized:
+        try:
+            if args.approval:
+                approval = Approval.load(args.approval.parent, batch.scope_sha256)
+                for label, state in approval.targets.items():
+                    if state["repeat"]:
+                        batch.errors.append(f"{label} 同一症状重复，停止重发，请补充排查依据并重新确认")
+                    elif state["risk"]:
+                        batch.errors.append(
+                            f"{label} 有未确定结果或非只读请求，请用 --resend-uncertain 重新确认重发风险"
+                        )
+            else:
+                approval = Approval.create(args.out, batch.scope_sha256)
+            if not batch.errors:
+                if args.execute:
+                    approval.reserve()
+                approval.associate(args.out)
+                batch.approval = approval
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError):
+            batch.errors.append("授权记录缺失、变化或上轮未完成。请核实登录与重发风险后重新确认")
+        batch.authorized = not batch.errors
     return dict(**scope, scope_sha256=batch.scope_sha256, authorized=batch.authorized, errors=batch.errors)
 
 
@@ -290,7 +284,7 @@ def save_checklist(batch, args, manifest):
             lines.append(
                 f"{site} · {batch.profiles.origin} · POST {quickpizza.LOGIN}，账号 1、账号 2 各 1 次。"
             )
-    else:
+    elif all(t.identity for t in batch.targets):
         lines.append("无需登录准备，访客不带账号 Cookie。")
     if len(set(label for label, _ in batch.expected)) == len(batch.targets) and batch.targets:
         lines.append(f"已解析目标预计共 {len(batch.expected)} 条业务样本，每个组合 1 次。")

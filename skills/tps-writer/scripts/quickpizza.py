@@ -113,6 +113,17 @@ def login(profiles, user, attempt):
             attempt["reason"] = "登录响应过大，无法核验"
             return None
         body = decode_json(raw)
+    if re.search(
+        r"(?:登[录入](?:状态|态|信息|凭证|会话)?|会话)(?:已经|已)?(?:过期|失效|超时)"
+        r"|未登[录入]|请(?:先|重新)登[录入]"
+        r"|\b(?:login|session|token)\s+(?:(?:has|is)\s+)?(?:expired|invalid|timed\s+out)\b"
+        r"|\b(?:expired|invalid|timed\s+out)\s+(?:(?:access|refresh)\s+)?(?:login|session|token)\b"
+        r"|\b(?:please\s+(?:log|sign)\s*in|not\s+logged\s+in|login\s+required)\b",
+        str(body),
+        re.I,
+    ):
+        attempt["reason"] = "登录响应提示登录失效"
+        return None
     token = body.get("token") if isinstance(body, dict) else None
     if not isinstance(token, str) or not re.fullmatch(r"[a-zA-Z0-9._~+/=-]{1,8192}", token):
         attempt["reason"] = "登录响应没有可用的会话"
@@ -125,16 +136,6 @@ def login(profiles, user, attempt):
         return None
     if body.get("username", user["username"]) != user["username"]:
         attempt["reason"] = "登录响应与请求身份不符"
-        return None
-    if re.search(
-        r"(?:登[录入](?:状态|态|信息|凭证|会话)?|会话)(?:已经|已)?(?:过期|失效|超时)"
-        r"|未登[录入]|请(?:先|重新)登[录入]"
-        r"|\b(?:login|session|token)\s+(?:(?:has|is)\s+)?(?:expired|invalid|timed\s+out)\b"
-        r"|\b(?:please\s+(?:log|sign)\s*in|not\s+logged\s+in|login\s+required)\b",
-        str(body),
-        re.I,
-    ):
-        attempt["reason"] = "登录响应提示登录失效"
         return None
     return "qp_user_token=" + token
 

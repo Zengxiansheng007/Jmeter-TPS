@@ -185,9 +185,12 @@ def execute(args, batch):
         checklist = (out / "summary.md").read_text(encoding="utf8")
         plan, hashes = finalize(out, batch)
     except (ValueError, OSError):
+        batch.approval.incomplete()
         print("整批未执行，请核对本轮计划和账号文件。")
         return 2
     record = run_plan(args, plan, hashes, batch.expected, "ALL", prepared=bool(batch.profiles))
+    batch.approval.finish(record, [{"id": t.id, "method": t.method} for t in batch.targets])
+    record["repeated"] = [label for label, state in batch.approval.targets.items() if state["repeat"]]
     report = summarize(out, record, batch, checklist)
     save_record(out, record)
     print(report, end="")

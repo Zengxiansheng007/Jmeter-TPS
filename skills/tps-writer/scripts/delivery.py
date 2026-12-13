@@ -12,7 +12,7 @@ from accounts import read_column
 from batch_run import reconcile, sha256
 from dashboard import checked_hash
 from diagnostics import combination
-from preflight import digest
+from approval import digest
 from privacy import clean_material, cookie_values
 import quickpizza
 

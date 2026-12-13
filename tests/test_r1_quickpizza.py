@@ -326,7 +326,9 @@ class QuickPizza(unittest.TestCase):
     def test_disconnect_during_second_preparation_is_unknown_and_never_retried(self):
         self.second_result = None
         scope = self.submit()["scope_sha256"]
-        self.submit("--authorize", scope, "--execute", code=2)
+        self.submit("--authorize", scope)
+        grant = self.out / "preflight.json"
+        self.submit("--approval", grant, "--execute", code=2)
         self.assertEqual(self.received, [("prepare", "1"), ("prepare", "2")])
         receipt = read_json(self.out / "preparation.json")
         self.assertEqual(receipt["attempts"][1]["status"], "unknown")
@@ -336,6 +338,8 @@ class QuickPizza(unittest.TestCase):
 
         # The scope was authorized, but the interrupted login may already have taken effect.
         failed = self.out
+        self.submit("--approval", grant, "--execute", code=2)
+        self.assertIn("登录", self.summary)
         blocked = self.submit("--approval", failed / "preflight.json", "--execute", code=2)
         self.assertFalse(blocked["authorized"])
         self.assertIn("重发", self.summary)
@@ -399,6 +403,20 @@ class QuickPizza(unittest.TestCase):
         self.submit("--authorize", scope, "--execute")
         self.assertCountEqual(self.received, [("T01", "guest"), ("T02", "1"), ("T02", "2")])
         self.assertFalse((self.out / "preparation.json").exists())
+
+    def test_english_expiry_in_either_order_stops_preparation_without_echoing_values(self):
+        scope = self.submit()["scope_sha256"]
+        for hint in ("Invalid session", "Session invalid", "Expired token", "Token has expired"):
+            with self.subTest(hint=hint):
+                self.received.clear()
+                self.second_result = (200, {"token": "Q9vZ", "messages": [hint + " Q9vZ"]})
+                self.submit("--authorize", scope, "--execute", code=2)
+                self.assertEqual(self.received, [("prepare", "1"), ("prepare", "2")])
+                receipt = read_json(self.out / "preparation.json")
+                self.assertFalse(receipt["ready"])
+                self.assertIn("登录失效", self.summary)
+                self.assertNotIn("Q9vZ", self.summary + str(receipt))
+                self.assertFalse((self.out / "result").exists())
 
     def test_malformed_login_json_and_expired_login_never_start_a_batch(self):
         scope = self.submit()["scope_sha256"]

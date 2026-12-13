@@ -71,7 +71,8 @@ def native_samplers(targets, directory, jmeter):
 
 def origin(target):
     parts = urlsplit(target.url)
-    return parts.scheme, parts.hostname, str(parts.port or "")
+    port = parts.port or (443 if parts.scheme == "https" else 80)
+    return parts.scheme, parts.hostname, str(port)
 
 
 def generate(targets, path, jmeter):
@@ -136,11 +137,7 @@ def write_draft(targets, samplers, path):
             "ratings": "评分记录必须是数组。没有评分历史时允许空数组。",
         }.get(target.rule, "")
         setprop(sampler, "TestPlan.comments", f"{identity} · {'、'.join(target.titles)}。{note}")
-        scheme, host, port = origin(target)
-        # An empty sampler port would inherit an unrelated custom default.
-        if not port and common[2]:
-            port = "443" if scheme == "https" else "80"
-        for key, value, default in zip(fields, (scheme, host, port), common):
+        for key, value, default in zip(fields, origin(target), common):
             setprop(sampler, "HTTPSampler." + key, value if value != default else "")
         parts = urlsplit(target.url)
         resource = (parts.path or "/") + ("?" + parts.query if parts.query else "")

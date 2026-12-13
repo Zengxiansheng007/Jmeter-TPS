@@ -87,6 +87,7 @@ def main():
     batch = prepare(args)
     if args.execute and not batch.errors:
         if batch.authorized and batch.profiles and not quickpizza.prepare_sessions(args.out, batch):
+            batch.approval.incomplete()
             return 2
         return batch_run.execute(args, batch)
     return 2 if batch.errors else 0
