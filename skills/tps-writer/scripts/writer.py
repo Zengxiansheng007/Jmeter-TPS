@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 
 import batch_run
+import quickpizza
 from environment import prepare_output
 from preflight import prepare
 
@@ -26,6 +27,9 @@ def main():
     parser.add_argument("--rule", action="append", metavar="T01=success", default=[])
     parser.add_argument("--confirmed-code-zero", action="append", metavar="T01", default=[])
     parser.add_argument("--quickpizza", action="store_true", help="使用 QuickPizza 只读查询和双账号约定")
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument("--quickpizza-users", type=Path, help="官方演示站固定版本的练习数据 JSON")
+    profiles.add_argument("--quickpizza-test-users", type=Path, help="仅限本机受控环境的虚构身份 JSON")
     accounts = parser.add_mutually_exclusive_group()
     accounts.add_argument("--accounts", type=Path, help="UTF-8 单列 cookie 账号文件")
     accounts.add_argument(
@@ -42,6 +46,8 @@ def main():
     print(args.out)
     batch = prepare(args)
     if args.execute and not batch.errors:
+        if batch.authorized and batch.profiles and not quickpizza.prepare_sessions(args.out, batch):
+            return 2
         return batch_run.execute(args, batch)
     return 2 if batch.errors else 0
 

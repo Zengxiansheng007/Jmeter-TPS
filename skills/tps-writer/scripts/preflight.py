@@ -5,6 +5,7 @@ import hashlib
 import json
 from urllib.parse import urlsplit
 
+import quickpizza
 from accounts import read_column
 from plan import generate
 from requests_input import Target, parse_requests
@@ -25,6 +26,7 @@ class Batch:
     expected: list[tuple[str, str]] = field(default_factory=list)
     cookies: list[str] = field(default_factory=list, repr=False)
     ctokens: list[str] = field(default_factory=list, repr=False)
+    profiles: quickpizza.Profiles | None = field(default=None, repr=False)
     quickpizza: bool = False
     authorized: bool = False
     scope_sha256: str = ""
@@ -84,7 +86,15 @@ def identities(batch, args):
     login = [t.id for t in batch.targets if t.identity == "login"]
     labels = "、".join(login)
     count = 0
+    supplied = args.quickpizza_users or args.quickpizza_test_users
+    if supplied and not batch.quickpizza:
+        batch.errors.append("演示身份仅适用于 --quickpizza")
     if batch.quickpizza:
+        if login or supplied:
+            try:
+                batch.profiles = quickpizza.profiles(args, batch.targets)
+            except ValueError as exc:
+                batch.errors.append(str(exc))
         if args.accounts or args.accounts_stdin or args.ctokens:
             batch.errors.append("QuickPizza 由 Writer 准备演示身份，无需提供现有会话")
         count = 2
@@ -208,6 +218,9 @@ def authorize(batch, args, text):
         accounts_sha256=digest([batch.cookies, batch.ctokens]),
         resend_uncertain=args.resend_uncertain,
     )
+    if batch.profiles:
+        scope["accounts_sha256"] = digest(batch.profiles.users)
+        scope["login_url"] = batch.profiles.origin + quickpizza.LOGIN
     batch.scope_sha256 = digest(scope)
     if not batch.errors:
         if args.authorize is not None:
@@ -248,6 +261,9 @@ def save_checklist(batch, args, manifest):
     lines.extend(["", "## 试跑范围", ""])
     if batch.quickpizza and any(t.identity == "login" for t in batch.targets):
         lines.append("登录准备单独记录。分别登录两个不同的 QuickPizza 演示账号，再查询评分。")
+        if batch.profiles:
+            site = "本机受控验证" if batch.profiles.controlled else "官方演示站"
+            lines.append(f"{site} · {batch.profiles.origin} · POST {quickpizza.LOGIN}，账号 1、账号 2 各 1 次。")
     else:
         lines.append("无需登录准备，访客不带账号 Cookie。")
     if len(set(label for label, _ in batch.expected)) == len(batch.targets) and batch.targets:
