@@ -32,6 +32,10 @@ def add_accounts(out, batch, group, threads):
     ):
         setprop(csv, key, str(enabled).lower(), "boolProp")
     group[2:2] = [csv, ET.Element("hashTree")]
+    note = "按线程数选用 .private/accounts.csv 前 N 行账号。混合计划单选访客也要保留此文件。"
+    if batch.ctokens:
+        note += "查询值取 .private/ctokens.csv 对应行。"
+    setprop(threads, "TestPlan.comments", note)
     return hashes
 
 
