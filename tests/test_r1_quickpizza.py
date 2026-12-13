@@ -418,6 +418,24 @@ class QuickPizza(unittest.TestCase):
                 self.assertNotIn("Q9vZ", self.summary + str(receipt))
                 self.assertFalse((self.out / "result").exists())
 
+    def test_nested_expiry_uses_decoded_values_and_ignores_object_keys(self):
+        scope = self.submit()["scope_sha256"]
+        for case in read_json(Path(__file__).with_name("r1_login_hints.json")):
+            with self.subTest(messages=case["messages"]):
+                self.received.clear()
+                self.second_result = (200, {"token": self.sessions[1], "messages": case["messages"]})
+                self.submit("--authorize", scope, "--execute", code=2 if case["expired"] else 0)
+                receipt = read_json(self.out / "preparation.json")
+                self.assertEqual(receipt["ready"], not case["expired"])
+                self.assertNotIn("PRIVATE_BODY", self.summary + str(receipt))
+                self.assertNotIn(self.sessions[1], self.summary + str(receipt))
+                if case["expired"]:
+                    self.assertIn("登录失效", self.summary)
+                    self.assertEqual(self.received, [("prepare", "1"), ("prepare", "2")])
+                    self.assertFalse((self.out / "result").exists())
+                else:
+                    self.assertCountEqual(self.received[2:], [("T01", "guest"), ("T02", "1"), ("T02", "2")])
+
     def test_malformed_login_json_and_expired_login_never_start_a_batch(self):
         scope = self.submit()["scope_sha256"]
         for data in (

@@ -15,6 +15,14 @@ from urllib.parse import urlsplit
 OFFICIAL = "https://quickpizza.grafana.com"
 USERS_BLOB = "681411efe4bfc390aa639732f618bd11bc90b876"
 LOGIN = "/api/users/token/login"
+EXPIRY = re.compile(
+    r"(?:登[录入](?:状态|态|信息|凭证|会话)?|会话)(?:已经|已)?(?:过期|失效|超时)"
+    r"|未登[录入]|请(?:先|重新)登[录入]"
+    r"|\b(?:login|session|token)\s+(?:(?:has|is)\s+)?(?:expired|invalid|timed\s+out)\b"
+    r"|\b(?:expired|invalid|timed\s+out)\s+(?:(?:access|refresh)\s+)?(?:login|session|token)\b"
+    r"|\b(?:please\s+(?:log|sign)\s*in|not\s+logged\s+in|login\s+required)\b",
+    re.I,
+)
 
 
 @dataclass
@@ -88,6 +96,17 @@ def profiles(args, targets):
     return pair
 
 
+def has_login_hint(value):
+    """Match decoded string values, including nested arrays and objects, just like response.groovy."""
+    if isinstance(value, str):
+        return EXPIRY.search(value) is not None
+    if isinstance(value, dict):
+        return any(map(has_login_hint, value.values()))
+    if isinstance(value, list):
+        return any(map(has_login_hint, value))
+    return False
+
+
 def login(profiles, user, attempt):
     """One POST, one response, no redirect handler, retries or ambient Cookie jar."""
     if profiles.controlled:
@@ -113,15 +132,7 @@ def login(profiles, user, attempt):
             attempt["reason"] = "登录响应过大，无法核验"
             return None
         body = decode_json(raw)
-    if re.search(
-        r"(?:登[录入](?:状态|态|信息|凭证|会话)?|会话)(?:已经|已)?(?:过期|失效|超时)"
-        r"|未登[录入]|请(?:先|重新)登[录入]"
-        r"|\b(?:login|session|token)\s+(?:(?:has|is)\s+)?(?:expired|invalid|timed\s+out)\b"
-        r"|\b(?:expired|invalid|timed\s+out)\s+(?:(?:access|refresh)\s+)?(?:login|session|token)\b"
-        r"|\b(?:please\s+(?:log|sign)\s*in|not\s+logged\s+in|login\s+required)\b",
-        str(body),
-        re.I,
-    ):
+    if has_login_hint(body):
         attempt["reason"] = "登录响应提示登录失效"
         return None
     token = body.get("token") if isinstance(body, dict) else None

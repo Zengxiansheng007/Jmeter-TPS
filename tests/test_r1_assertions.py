@@ -1,6 +1,7 @@
 """R1 #5. Run real JMeter against synthetic guest-only loopback responses."""
 
 import csv
+import json
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import os
 from pathlib import Path
@@ -67,6 +68,9 @@ class LocalAssertions(unittest.TestCase):
             ("code-zero", 200, '{"code":0,"message":"登录态已过期"}', "登录失效"),
             ("code-zero", 301, '{"code":0}', "HTTP 2xx"),
         ]
+        for case in json.loads(Path(__file__).with_name("r1_login_hints.json").read_bytes()):
+            body = json.dumps({"ratings": [], "messages": case["messages"]})
+            cases.append(("ratings", 200, body, "登录失效" if case["expired"] else None))
         seen = []
 
         class Receiver(BaseHTTPRequestHandler):
