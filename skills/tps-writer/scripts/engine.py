@@ -38,7 +38,7 @@ def run(plan, threads, jmeter, selection="ALL", timeout=120, hashes=None):
         "-Jjmeterengine.nongui.port=0",
         "-Jjmeter.exit.check.pause=0",
         "-Jhttpclient4.retrycount=0",
-        "-Jsample_variables=account_no,wire_method,wire_ctoken,redirect_codes,timeout_state",
+        "-Jsample_variables=account_no,intended_account_no,wire_method,wire_ctoken,redirect_codes,timeout_state",
         "-Jjmeter.save.saveservice.output_format=csv",
         "-Jjmeter.save.saveservice.print_field_names=true",
         "-Jjmeter.save.saveservice.timestamp_format=ms",

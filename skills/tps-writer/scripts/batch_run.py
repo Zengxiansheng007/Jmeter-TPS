@@ -7,6 +7,8 @@ import hashlib
 import json
 import re
 
+import quickpizza
+
 
 def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
@@ -14,13 +16,18 @@ def sha256(path):
 
 def sample(row):
     label = re.search(r"\[(T[0-9]+)\]$", row.get("label") or "")
-    user = row.get("account_no") or ""
+
+    def account(field):
+        value = row.get(field) or ""
+        return value if re.fullmatch("guest|[1-9][0-9]*", value) else "unknown"
+
     status = row.get("responseCode") or ""
     elapsed = row.get("elapsed") or ""
     valid_time = re.fullmatch("[0-9]{1,16}", elapsed)
     return dict(
         target=label[1] if label else "unknown",
-        account_no=user if re.fullmatch("guest|[1-9][0-9]*", user) else "unknown",
+        account_no=account("account_no"),
+        intended_account_no=account("intended_account_no") if "intended_account_no" in row else None,
         responseCode=status if re.fullmatch("[0-9]{3}|REDIRECT_BLOCKED", status) else "NO_HTTP",
         elapsed=int(elapsed) if valid_time else None,
         success=bool(row.get("success") == "true" and re.fullmatch("2[0-9]{2}", status) and valid_time),
@@ -49,13 +56,25 @@ def reconcile(expected, jtl_path):
     missing = [list(key) for key in required if key not in counts]
     duplicate = [list(key) for key in counts if counts[key] > 1]
     unexpected = [list(key) for key in counts if key not in required]
+    binding_errors = [
+        [item["target"], item["intended_account_no"], item["account_no"]]
+        for item in samples
+        if item["intended_account_no"] not in (None, item["account_no"])
+    ]
     passed = (
         bool(required)
         and complete
-        and not (missing or duplicate or unexpected)
+        and not (missing or duplicate or unexpected or binding_errors)
         and all(s["success"] for s in samples)
     )
-    return dict(samples=samples, missing=missing, duplicate=duplicate, unexpected=unexpected, passed=passed)
+    return dict(
+        samples=samples,
+        missing=missing,
+        duplicate=duplicate,
+        unexpected=unexpected,
+        binding_errors=binding_errors,
+        passed=passed,
+    )
 
 
 def summarize(out, record):
@@ -66,6 +85,10 @@ def summarize(out, record):
     )
     text = text.replace("整批未执行，暂不可交接。", verdict + "，暂不可交接。", 1)
     lines = ["", "## 整批验证", "", f"选择 ALL，记录 {len(record['samples'])} 条业务样本。"]
+    if record.get("bindings_verified") is False:
+        lines.append("T02 身份绑定无法核实。请核对登录准备、账号行和实际请求，重新确认后另开一轮。")
+    for target, intended, actual in record.get("binding_errors", []):
+        lines.append(f"- {target} · 身份绑定不符，指定 {intended}，实际 {actual}。")
     if not record["accounts_unchanged"]:
         lines.append("本轮账号材料变化，请核对数据行后重新确认。")
     counts = Counter((s["target"], s["account_no"]) for s in record["samples"])
@@ -119,6 +142,9 @@ def execute(args, batch):
         sha256_before=sha256(plan),
     )
 
+    if batch.profiles:
+        record["preparation_sha256"] = sha256(out / "preparation.json")
+
     def save():
         (results / "execution.json").write_text(
             json.dumps(record, ensure_ascii=False, indent=2), encoding="utf8"
@@ -146,6 +172,9 @@ def execute(args, batch):
     record["passed"] &= (
         record["accounts_unchanged"] and code == 0 and record["sha256_before"] == record["sha256_after"]
     )
+    if batch.profiles:
+        record["bindings_verified"] = quickpizza.verify_bindings(out, record)
+        record["passed"] &= record["bindings_verified"]
     save()
     summarize(out, record)
     return 0 if record["passed"] else 1

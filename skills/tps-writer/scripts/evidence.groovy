@@ -4,6 +4,10 @@ def cookies = (prev.requestHeaders ?: '').readLines().findAll { it ==~ /(?i)Cook
         .collect { it.substring(it.indexOf(':') + 1).trim() }
 if (prev.cookies) cookies.add(prev.cookies)
 def rows = vars.getObject('tps_rows')
+// Compare the selected CSV row with the actual Cookie without exposing either value.
+def selected = rows?.indexOf(vars.get('tps_cookie')) ?: -1
+def signedIn = sampler.headerManager?.getFirstHeaderNamed('Cookie') != null
+vars.put('intended_account_no', !signedIn ? 'guest' : selected > 0 ? selected.toString() : 'unknown')
 if (!cookies) {
     vars.put('account_no', 'guest')
 } else if (rows && cookies.size() == 1) {
