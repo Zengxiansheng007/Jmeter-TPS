@@ -1,6 +1,7 @@
 """R1 Writer. Parse browser cURLs without running pasted commands."""
 
 import argparse
+import sys
 from pathlib import Path
 
 import batch_run
@@ -18,6 +19,18 @@ class WriterParser(argparse.ArgumentParser):
 
 def main():
     parser = WriterParser(allow_abbrev=False, description="整理浏览器请求，生成离线试跑清单和 JMX 草稿")
+    parser.epilog = "仅复核用 --verify 轮次目录，原生报告损坏用 --rebuild-report 原轮目录。均不发送请求。"
+    if any(arg.split("=", 1)[0] in ("--verify", "--rebuild-report") for arg in sys.argv[1:]):
+        from delivery import verify
+
+        mode = parser.add_mutually_exclusive_group(required=True)
+        mode.add_argument("--verify", type=Path)
+        mode.add_argument("--rebuild-report", type=Path)
+        parser.add_argument("--jmeter", default="jmeter.bat")
+        args = parser.parse_args()
+        if args.verify:
+            return verify(args.verify)
+        return verify(args.rebuild_report, rebuild_with=args.jmeter)
     parser.add_argument("--requests", type=Path, required=True)
     parser.add_argument("--execute", action="store_true", help="获得授权后执行最终 JMX 一轮")
     parser.add_argument("--out", type=Path)

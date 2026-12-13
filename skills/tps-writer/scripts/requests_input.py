@@ -5,6 +5,8 @@ import re
 import shlex
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
+from privacy import cookie_values
+
 
 @dataclass
 class Target:
@@ -101,6 +103,8 @@ FIELD_NAME = re.compile(r"""(?:^|[?&;{,\s])["']?([\w.-]+)["']?\s*[:=]""")
 
 def contains_private_field(text):
     decoded = unquote_plus(text)
+    if re.search(r"(?i)\b(?:bearer|basic)\s+[a-z0-9._~+/=-]{6,}", decoded):
+        return True
     return any(PRIVATE_KEY.search(key) for key in FIELD_NAME.findall(decoded))
 
 
@@ -111,7 +115,7 @@ def checked_title(label, number, errors):
     return label
 
 
-def parse_one(command, title):
+def parse_one(command, title, captured):
     if INVALID_TEXT.search(command) or any(x in command for x in ("${", "$(", chr(96))):
         raise ValueError("需要静态文本，不能使用动态表达式")
     cmd = '^"' in command or (command.startswith("curl.exe ") and "'" not in command)
@@ -234,10 +238,13 @@ def parse_one(command, title):
             raise ValueError("正文编码无效") from None
         if not any(k.lower() == "content-type" for k, v in headers):
             headers.append(("Content-Type", "application/x-www-form-urlencoded"))
+    captured.update(cookie_values(captured_session))
     query = []
     for item in parts.query.split("&"):
         key = unquote_plus(item.partition("=")[0]).lower()
         if key == "ctoken":
+            token = item.partition("=")[2]
+            captured.update((token, unquote_plus(token)))
             continue
         elif PRIVATE_KEY.search(key) or contains_private_field(item):
             raise ValueError("查询串凭据或动态签名需另行提供本地引用")
@@ -255,7 +262,7 @@ def parse_one(command, title):
     return identity, Target([title], method, clean, headers, body, encoding, follow)
 
 
-def parse_requests(text):
+def parse_requests(text, captured):
     # Rich-text export escapes Markdown punctuation and encodes leading spaces.
     if re.search(r"(?m)^&#x20; ", text):
         text = re.sub(r"(?m)^&#x20; ", " ", text)
@@ -297,7 +304,7 @@ def parse_requests(text):
         elif re.match(r"curl(?:\.exe)?\s", line):
             label = title or f"第 {number} 行"
             try:
-                key, target = parse_one(line, label)
+                key, target = parse_one(line, label, captured)
                 if key in targets:
                     if label not in targets[key].titles:
                         targets[key].titles.append(label)

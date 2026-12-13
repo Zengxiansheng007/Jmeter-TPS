@@ -25,6 +25,7 @@ def sample(row):
     elapsed = row.get("elapsed") or ""
     valid_time = re.fullmatch("[0-9]{1,16}", elapsed)
     return dict(
+        label=row.get("label"),
         target=label[1] if label else "unknown",
         account_no=account("account_no"),
         intended_account_no=account("intended_account_no") if "intended_account_no" in row else None,
@@ -77,13 +78,15 @@ def reconcile(expected, jtl_path):
     )
 
 
-def summarize(out, record):
+def summarize(out, record, batch):
     summary = out / "summary.md"
     text = summary.read_text(encoding="utf8")
-    verdict = (
-        "逐组合核对通过，待核验报告、版本与脱敏" if record["passed"] else "本轮核对未通过，保留结果供排查"
-    )
-    text = text.replace("整批未执行，暂不可交接。", verdict + "，暂不可交接。", 1)
+    from delivery import REDACTION, issues
+    from privacy import clean_material, private_values
+
+    record["sha256_delivery"] = sha256(out / "plan.jmx")
+    errors = issues(out, record)
+    text = text.replace("整批未执行，暂不可交接。", "", 1)
     lines = ["", "## 整批验证", "", f"选择 ALL，记录 {len(record['samples'])} 条业务样本。"]
     if record.get("bindings_verified") is False:
         lines.append("T02 身份绑定无法核实。请核对登录准备、账号行和实际请求，重新确认后另开一轮。")
@@ -104,11 +107,39 @@ def summarize(out, record):
         lines.append(
             f"- {item['target']} · {item['account_no']} · HTTP {item['responseCode']} · {item['elapsed']} ms · {label}"
         )
-    lines.extend(
-        ["", "本轮脚本见 plan.jmx，采样记录见 result/full.jtl，启动与核对记录见 result/execution.json。"]
-    )
+    lines.extend([
+        "", "## 版本与材料", "",
+        "- 本轮脚本见 plan.jmx，业务样本见 result/full.jtl，原生报告见 report/index.html。",
+        "- 本机启动记录见 result/execution.json。",
+        f"- JMX SHA-256 执行前 {record['sha256_before']}",
+        f"- 执行后 {record['sha256_after']}",
+        f"- 交付时 {record['sha256_delivery']}",
+        "", "## 授权后复跑", "",
+        "GUI 打开 plan.jmx，关闭运行前自动保存，设根节点 target 为 ALL 或单个编号如 T01。"
+        f"设线程数为 {record['threads']}，循环一次。关闭时不保存。",
+        f"命令行在脚本目录用 jmeter.bat -n -t plan.jmx -Jtarget=ALL -Jaccounts={record['threads']} "
+        "-j 新文件.private.log，单选用 -Jtarget=T01。未选、为空或无效编号均不发送。",
+    ])
+    if any(user != "guest" for _, user in expected):
+        lines.append("本机 .private/accounts.csv 使用 UTF-8，首行 cookie，后续按账号编号逐行提供。"
+                     "混合计划单选访客也须保留文件。")
+    if (out / ".private/ctokens.csv").exists():
+        lines.append("同目录 .private/ctokens.csv 首行 ctoken，查询值与账号逐行对应。")
+    lines.extend([
+        "调试单独留证。修改脚本后，按新版本重新确认范围并用 Writer 另开一轮整批复验。",
+        "", "## 交接结论", "", *(["暂不可交接。", *errors] if errors else ["可交接。"]),
+    ])
     report = text + "\n".join(lines) + "\n"
+    try:
+        record["redacted"] = clean_material(out, out / "report", report, private_values(batch))
+    except OSError:
+        record["redacted"] = False
+    if not record["redacted"]:
+        errors.append(REDACTION)
+        report = "# 整批验证\n\n暂不可交接。" + REDACTION + "\n"
     summary.write_text(report, encoding="utf8")
+    record["handoff"] = not errors
+    record["summary_sha256"] = sha256(summary)
     print(report, end="")
 
 
@@ -140,6 +171,8 @@ def execute(args, batch):
         expected=batch.expected,
         started_at=datetime.now(timezone.utc).isoformat(),
         sha256_before=sha256(plan),
+        files_sha256=hashes,
+        preflight_sha256=sha256(out / "preflight.json"),
     )
 
     if batch.profiles:
@@ -176,5 +209,6 @@ def execute(args, batch):
         record["bindings_verified"] = quickpizza.verify_bindings(out, record)
         record["passed"] &= record["bindings_verified"]
     save()
-    summarize(out, record)
-    return 0 if record["passed"] else 1
+    summarize(out, record, batch)
+    save()
+    return 0 if record["handoff"] else 1

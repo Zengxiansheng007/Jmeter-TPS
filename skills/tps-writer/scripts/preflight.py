@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 import quickpizza
 from accounts import read_column
 from plan import generate
+from privacy import reject_exposed
 from requests_input import Target, parse_requests
 
 
@@ -30,6 +31,7 @@ class Batch:
     quickpizza: bool = False
     authorized: bool = False
     scope_sha256: str = ""
+    captured: set[str] = field(default_factory=set, repr=False)
 
 
 def pizza_defaults(batch, guests, accounts, rules):
@@ -277,13 +279,16 @@ def save_checklist(batch, args, manifest):
 def prepare(args):
     try:
         text = args.requests.read_text(encoding="utf-8-sig")
-        batch = Batch(*parse_requests(text))
+        captured: set[str] = set()
+        targets, errors = parse_requests(text, captured)
+        batch = Batch(targets, errors, captured=captured)
     except (OSError, UnicodeError):
         text = ""
         batch = Batch([], ["请提供可读取的 UTF-8 浏览器 cURL 文件"])
     batch.quickpizza = args.quickpizza
     classify(batch, args)
     identities(batch, args)
+    reject_exposed(batch)
     if batch.targets:
         try:
             generate(batch.targets, args.out / "draft.jmx", args.jmeter)
