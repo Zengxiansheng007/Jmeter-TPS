@@ -81,6 +81,7 @@ def reconcile(expected, jtl_path):
 def summarize(out, record, batch):
     summary = out / "summary.md"
     text = summary.read_text(encoding="utf8")
+    from diagnostics import failure_lines
     from delivery import REDACTION, issues
     from privacy import clean_material, private_values
 
@@ -107,6 +108,7 @@ def summarize(out, record, batch):
         lines.append(
             f"- {item['target']} · {item['account_no']} · HTTP {item['responseCode']} · {item['elapsed']} ms · {label}"
         )
+    lines.extend(failure_lines(out, record))
     lines.extend([
         "", "## 版本与材料", "",
         "- 本轮脚本见 plan.jmx，业务样本见 result/full.jtl，原生报告见 report/index.html。",
@@ -144,7 +146,6 @@ def summarize(out, record, batch):
 
 
 def execute(args, batch):
-    import engine
     from final_plan import finalize
 
     users = {user for _, user in batch.expected if user != "guest"}
@@ -162,34 +163,50 @@ def execute(args, batch):
     except (ValueError, OSError):
         print("整批未执行，请核对本轮计划和账号文件。")
         return 2
+    record = run_plan(args, plan, hashes, batch.expected, "ALL", prepared=bool(batch.profiles))
+    summarize(out, record, batch)
+    save_record(out, record)
+    return 0 if record["handoff"] else 1
+
+
+def save_record(out, record):
+    (out / "result/execution.json").write_text(
+        json.dumps(record, ensure_ascii=False, indent=2), encoding="utf8"
+    )
+
+
+def run_plan(args, plan, hashes, expected, selection, *, prepared=False):
+    import engine
+
+    out = args.out
     results = out / "result"
     results.mkdir()
     jtl = results / "full.jtl"
     record = dict(
-        selection="ALL",
-        threads=max(1, len(users)),
-        expected=batch.expected,
+        selection=selection,
+        threads=max(1, len({user for _, user in expected if user != "guest"})),
+        expected=expected,
         started_at=datetime.now(timezone.utc).isoformat(),
         sha256_before=sha256(plan),
         files_sha256=hashes,
         preflight_sha256=sha256(out / "preflight.json"),
     )
 
-    if batch.profiles:
+    if prepared:
         record["preparation_sha256"] = sha256(out / "preparation.json")
 
-    def save():
-        (results / "execution.json").write_text(
-            json.dumps(record, ensure_ascii=False, indent=2), encoding="utf8"
-        )
-
-    save()
+    dispatch = results / "dispatch"
+    dispatch.mkdir()
+    for target, user in record["expected"]:
+        (dispatch / f"{target}.{user}").touch(exist_ok=False)
+    save_record(out, record)
     code = engine.run(
         plan,
         record["threads"],
         args.jmeter,
         record["selection"],
-        timeout=60 + 30 * len(batch.targets),
+        timeout=60 + 30 * len({target for target, _ in expected}),
+        out=out,
         hashes=hashes,
     )
     record.update(
@@ -198,17 +215,19 @@ def execute(args, batch):
         sha256_after=sha256(plan),
         jtl_sha256=sha256(jtl),
     )
-    record.update(reconcile(batch.expected, jtl))
+    record.update(reconcile(expected, jtl))
+    record.update(unknown=[], not_started=[])
+    for target, user in record["missing"]:
+        pending = (dispatch / f"{target}.{user}").is_file()
+        record["not_started" if pending else "unknown"].append([target, user])
     record["accounts_unchanged"] = all(
-        sha256(out / ".private" / f"{name}.csv") == h for name, h in hashes.items()
+        sha256(plan.parent / ".private" / f"{name}.csv") == h for name, h in hashes.items()
     )
     record["passed"] &= (
         record["accounts_unchanged"] and code == 0 and record["sha256_before"] == record["sha256_after"]
     )
-    if batch.profiles:
+    if prepared:
         record["bindings_verified"] = quickpizza.verify_bindings(out, record)
         record["passed"] &= record["bindings_verified"]
-    save()
-    summarize(out, record, batch)
-    save()
-    return 0 if record["handoff"] else 1
+    save_record(out, record)
+    return record

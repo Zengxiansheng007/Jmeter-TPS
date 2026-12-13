@@ -334,6 +334,37 @@ class QuickPizza(unittest.TestCase):
         self.assertIn("服务端结果未知", self.summary)
         self.assertFalse((self.out / "result").exists())
 
+        # The scope was authorized, but the interrupted login may already have taken effect.
+        failed = self.out
+        blocked = self.submit("--approval", failed / "preflight.json", "--execute", code=2)
+        self.assertFalse(blocked["authorized"])
+        self.assertIn("重发", self.summary)
+        self.assertEqual(self.received, [("prepare", "1"), ("prepare", "2")])
+        self.assertFalse((self.out / "preparation.json").exists())
+
+    def test_single_rating_diagnosis_reuses_both_rows_without_another_login(self):
+        scope = self.submit()["scope_sha256"]
+        self.submit("--authorize", scope)
+        self.assertEqual(self.received, [])
+        self.submit("--approval", self.out / "preflight.json", "--execute")
+        self.assertEqual(len(self.received), 5)
+        self.received.clear()
+        cmd = [
+            sys.executable, "-B", "-X", "utf8", WRITER, "--jmeter", JMETER,
+            "--from-run", self.out, "--diagnose", "T02", "--out", self.root / "diagnosis",
+            "--approval", self.out / "preflight.json", "--execute",
+        ]
+        result = subprocess.run(cmd, capture_output=True, encoding="utf8", timeout=90)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertCountEqual(self.received, [("T02", "1"), ("T02", "2")])
+        self.assertIn("暂不可交接", result.stdout)
+        self.assertFalse((self.root / "diagnosis/preparation.json").exists())
+        rows = self.out / ".private/accounts.csv"
+        rows.write_bytes(rows.read_bytes() + b"\n")
+        blocked = subprocess.run(cmd, capture_output=True, encoding="utf8", timeout=30)
+        self.assertEqual(blocked.returncode, 2)
+        self.assertEqual(len(self.received), 2)
+
     def test_existing_authorized_sessions_at_other_sites_do_not_trigger_login(self):
         accounts = self.root / "existing.csv"
         accounts.write_text(

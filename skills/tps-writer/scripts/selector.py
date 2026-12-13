@@ -35,7 +35,17 @@ def add_selector(plan, group, targets):
     setprop(loop, "ForeachController.returnVal", "tps_label")
     setprop(loop, "ForeachController.useSeparator", "true", "boolProp")
     switch = element("SwitchController", "SwitchControllerGui", "按请求名执行")
-    setprop(switch, "SwitchController.value", "${tps_label}")
+    # A surviving pending marker is affirmative evidence that the branch never opened.
+    # Standalone GUI/CLI runs have no Writer ledger and keep ordinary selection behavior.
+    dispatch = (
+        "def label = vars.get('tps_label'); "
+        "if (props.getProperty('tps.track') == 'true') { "
+        "def key = vars.get('tps_pair_' + label); "
+        "def pending = new File('result/dispatch/' + key); "
+        "if (!pending.renameTo(new File(pending.path + '.started'))) return 'tps_blocked'; "
+        "}; return label"
+    )
+    setprop(switch, "SwitchController.value", "${__groovy(" + dispatch + ")}")
     branches = ET.Element("hashTree")
     subtree = ET.Element("hashTree")
     subtree.extend([switch, branches])
