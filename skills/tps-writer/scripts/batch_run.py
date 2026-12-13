@@ -1,0 +1,151 @@
+"""Execute a single authorized plan and compare its JTL to preflight expectations."""
+
+from collections import Counter
+import csv
+from datetime import datetime, timezone
+import hashlib
+import json
+import re
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None
+
+
+def sample(row):
+    label = re.search(r"\[(T[0-9]+)\]$", row.get("label") or "")
+    user = row.get("account_no") or ""
+    status = row.get("responseCode") or ""
+    elapsed = row.get("elapsed") or ""
+    valid_time = re.fullmatch("[0-9]{1,16}", elapsed)
+    return dict(
+        target=label[1] if label else "unknown",
+        account_no=user if re.fullmatch("guest|[1-9][0-9]*", user) else "unknown",
+        responseCode=status if re.fullmatch("[0-9]{3}|REDIRECT_BLOCKED", status) else "NO_HTTP",
+        elapsed=int(elapsed) if valid_time else None,
+        success=bool(row.get("success") == "true" and re.fullmatch("2[0-9]{2}", status) and valid_time),
+        wire_method=row.get("wire_method", ""),
+        wire_ctoken=row.get("wire_ctoken", ""),
+        failureMessage=row.get("failureMessage", ""),
+        redirect_codes=row.get("redirect_codes", ""),
+        timeout_state=row.get("timeout_state", ""),
+    )
+
+
+def reconcile(expected, jtl_path):
+    """Offline comparison. Never infer a missing combination from a different sample."""
+    samples = []
+    complete = True
+    try:
+        with jtl_path.open(encoding="utf-8-sig", newline="") as stream:
+            for row in csv.DictReader(stream, strict=True):
+                if None in row or None in row.values():
+                    complete = False
+                samples.append(sample(row))
+    except (OSError, UnicodeError, csv.Error):
+        complete = False
+    required = dict.fromkeys(map(tuple, expected))
+    counts = Counter((s["target"], s["account_no"]) for s in samples)
+    missing = [list(key) for key in required if key not in counts]
+    duplicate = [list(key) for key in counts if counts[key] > 1]
+    unexpected = [list(key) for key in counts if key not in required]
+    passed = (
+        bool(required)
+        and complete
+        and not (missing or duplicate or unexpected)
+        and all(s["success"] for s in samples)
+    )
+    return dict(samples=samples, missing=missing, duplicate=duplicate, unexpected=unexpected, passed=passed)
+
+
+def summarize(out, record):
+    summary = out / "summary.md"
+    text = summary.read_text(encoding="utf8")
+    verdict = (
+        "逐组合核对通过，待核验报告、版本与脱敏" if record["passed"] else "本轮核对未通过，保留结果供排查"
+    )
+    text = text.replace("整批未执行，暂不可交接。", verdict + "，暂不可交接。", 1)
+    lines = ["", "## 整批验证", "", f"选择 ALL，记录 {len(record['samples'])} 条业务样本。"]
+    if not record["accounts_unchanged"]:
+        lines.append("本轮账号材料变化，请核对数据行后重新确认。")
+    counts = Counter((s["target"], s["account_no"]) for s in record["samples"])
+    expected = dict.fromkeys(map(tuple, record["expected"]), 1)
+    for target, user in sorted(expected.keys() | counts.keys()):
+        identity = "访客" if user == "guest" else "账号 " + user
+        count = counts[target, user]
+        n = expected.get((target, user), 0)
+        note = "（意外）" if not n else "（缺失）" if not count else "（重复）" if count > 1 else ""
+        lines.append(f"- {target} · {identity} · 预期 {n} 次，实际 {count} 次{note}")
+    for item in record["samples"]:
+        label = "通过" if item["success"] else "失败"
+        lines.append(
+            f"- {item['target']} · {item['account_no']} · HTTP {item['responseCode']} · {item['elapsed']} ms · {label}"
+        )
+    lines.extend(
+        ["", "本轮脚本见 plan.jmx，采样记录见 result/full.jtl，启动与核对记录见 result/execution.json。"]
+    )
+    report = text + "\n".join(lines) + "\n"
+    summary.write_text(report, encoding="utf8")
+    print(report, end="")
+
+
+def execute(args, batch):
+    import engine
+    from final_plan import finalize
+
+    users = {user for _, user in batch.expected if user != "guest"}
+    if (
+        not batch.authorized
+        or batch.errors
+        or len(users) != len(set(batch.cookies))
+        or len(users) != len(batch.cookies)
+    ):
+        print("整批未执行，请确认授权和身份材料。")
+        return 2
+    out = args.out
+    try:
+        plan, hashes = finalize(out, batch)
+    except (ValueError, OSError):
+        print("整批未执行，请核对本轮计划和账号文件。")
+        return 2
+    results = out / "result"
+    results.mkdir()
+    jtl = results / "full.jtl"
+    record = dict(
+        selection="ALL",
+        threads=max(1, len(users)),
+        expected=batch.expected,
+        started_at=datetime.now(timezone.utc).isoformat(),
+        sha256_before=sha256(plan),
+    )
+
+    def save():
+        (results / "execution.json").write_text(
+            json.dumps(record, ensure_ascii=False, indent=2), encoding="utf8"
+        )
+
+    save()
+    code = engine.run(
+        plan,
+        record["threads"],
+        args.jmeter,
+        record["selection"],
+        timeout=60 + 30 * len(batch.targets),
+        hashes=hashes,
+    )
+    record.update(
+        ended_at=datetime.now(timezone.utc).isoformat(),
+        exit_code=code,
+        sha256_after=sha256(plan),
+        jtl_sha256=sha256(jtl),
+    )
+    record.update(reconcile(batch.expected, jtl))
+    record["accounts_unchanged"] = all(
+        sha256(out / ".private" / f"{name}.csv") == h for name, h in hashes.items()
+    )
+    record["passed"] &= (
+        record["accounts_unchanged"] and code == 0 and record["sha256_before"] == record["sha256_after"]
+    )
+    save()
+    summarize(out, record)
+    return 0 if record["passed"] else 1

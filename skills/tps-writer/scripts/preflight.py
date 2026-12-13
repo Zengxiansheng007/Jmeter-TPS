@@ -254,7 +254,8 @@ def save_checklist(batch, args, manifest):
     (out / "preflight.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf8")
     (out / "preflight.status").write_text(status + "\n", encoding="utf8")
     (out / "summary.md").write_text("\n".join(lines) + "\n", encoding="utf8")
-    print("\n".join(lines))
+    if not (args.execute and batch.authorized):
+        print("\n".join(lines))
 
 
 def prepare(args):

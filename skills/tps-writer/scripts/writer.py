@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+import batch_run
 from environment import prepare_output
 from preflight import prepare
 
@@ -17,6 +18,7 @@ class WriterParser(argparse.ArgumentParser):
 def main():
     parser = WriterParser(allow_abbrev=False, description="整理浏览器请求，生成离线试跑清单和 JMX 草稿")
     parser.add_argument("--requests", type=Path, required=True)
+    parser.add_argument("--execute", action="store_true", help="获得授权后执行最终 JMX 一轮")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--jmeter", default="jmeter.bat")
     parser.add_argument("--guest-target", action="append", default=[])
@@ -39,6 +41,8 @@ def main():
     args.out = prepare_output(args.out)
     print(args.out)
     batch = prepare(args)
+    if args.execute and not batch.errors:
+        return batch_run.execute(args, batch)
     return 2 if batch.errors else 0
 
 

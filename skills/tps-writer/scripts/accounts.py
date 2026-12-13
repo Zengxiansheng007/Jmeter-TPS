@@ -35,6 +35,9 @@ def read_column(path: Path | None, header: str, *, stdin=False):
     if header == "cookie":
         seen = set()
         for number, row in enumerate(rows[1:], 1):
+            # HTTP clients trim outer whitespace. Such a row cannot match the emitted header exactly.
+            if row != row.strip():
+                raise ValueError(f"账号 {number} 首尾含空白，无法唯一核对实际 Cookie")
             fields = [part.strip().partition("=") for part in row.rstrip("; ").split(";")]
             if any(not name or not sep or not name.isascii() or " " in name for name, sep, _ in fields):
                 raise ValueError(f"账号 {number} 需要完整 Cookie")
