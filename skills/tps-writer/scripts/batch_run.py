@@ -161,7 +161,7 @@ def summarize(out, record, batch, checklist, jmeter):
             report,
             private_values(batch, include_profiles=False),
             profiles=batch.profiles,
-            templates=report_templates(jmeter) if batch.profiles else None,
+            templates=report_templates(jmeter),
         )
     except (OSError, UnicodeError):
         record["redacted"] = False

@@ -8,17 +8,22 @@ import time
 from environment import resolve_java
 
 
-def report_templates(jmeter):
+def jmeter_bin(jmeter):
     launcher = shutil.which(str(jmeter))
-    return Path(launcher).resolve().parent / "report-template" if launcher else None
+    return Path(launcher).resolve().parent if launcher else None
+
+
+def report_templates(jmeter):
+    folder = jmeter_bin(jmeter)
+    return folder / "report-template" if folder else None
 
 
 def launcher_args(jmeter):
-    launcher = shutil.which(str(jmeter))
+    folder = jmeter_bin(jmeter)
     java = resolve_java()
-    if not launcher or not java:
+    if not folder or not java:
         raise FileNotFoundError("未找到 JMeter 或 Java")
-    jar = Path(launcher).resolve().parent / "ApacheJMeter.jar"
+    jar = folder / "ApacheJMeter.jar"
     return [java, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true", "-jar", str(jar)]
 
 

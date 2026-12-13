@@ -185,7 +185,9 @@ def rebuild(out, jmeter, record):
                 values.update(cookie_values(row))
         if "ctokens" in record["files_sha256"]:
             values.update(read_column(out / ".private/ctokens.csv", "ctoken"))
-        if not clean_material(out, destination / "report", summary, values):
+        if not clean_material(
+            out, destination / "report", summary, values, templates=engine.report_templates(jmeter)
+        ):
             return [REDACTION]
         (destination / "summary.md").write_text(summary, encoding="utf8")
         print(destination)

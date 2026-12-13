@@ -104,7 +104,7 @@ def without_default_host(plan, host):
 
 
 def template_text_only(templates, relative, data, marker):
-    """Recognize a demo name in a shipped asset or unchanged FreeMarker lines only."""
+    """Verify an exact JMeter asset or unchanged lines from the installed template."""
     if templates is None:
         return False
     asset = templates / relative
@@ -145,10 +145,10 @@ def clean_material(out, report, summary, values, *, profiles=None, templates=Non
             elif marker in data:
                 # JMeter templates include static JS identifiers such as syntheticResponseTime.
                 if asset is not None:
-                    if marker in demo_names:
-                        if template_text_only(templates, asset, data, marker):
-                            continue
-                    elif not re.search(rb"(?<!\w)" + re.escape(marker) + rb"(?!\w)", data):
+                    in_identifier = not re.search(rb"(?<!\w)" + re.escape(marker) + rb"(?!\w)", data)
+                    if (marker in demo_names or in_identifier) and template_text_only(
+                        templates, asset, data, marker
+                    ):
                         continue
                 return True
         return False

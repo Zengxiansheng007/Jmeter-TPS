@@ -12,6 +12,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest.mock import patch
 
 
 WRITER = Path(__file__).resolve().parents[1] / "skills/tps-writer/scripts/writer.py"
@@ -24,14 +25,15 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf8"))
 
 
+def writer_modules():
+    return patch.object(sys, "path", [str(WRITER.parent), *sys.path])
+
+
 class DemoInputs(unittest.TestCase):
     def test_only_unmodified_template_text_can_match_a_demo_display_name(self):
-        sys.path.insert(0, str(WRITER.parent))
-        try:
+        with writer_modules():
             from privacy import clean_material
             from quickpizza import Profiles
-        finally:
-            sys.path.pop(0)
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -63,22 +65,22 @@ class DemoInputs(unittest.TestCase):
             users[1]["password"] = name
             self.assertFalse(verified())
             users[1]["password"] = "fixture_only_b"
-            for extra in (fixed, b"synthetic_style", b"fixture_only_b", b"unrelated synthetic_style"):
+            for extra in (
+                fixed, b"synthetic_style", b"fixture_only_b", b"xfixture_only_by", b"unrelated synthetic_style"
+            ):
                 page.write_bytes(fixed + extra)
                 self.assertFalse(verified())
+            page.write_bytes(fixed + b"prefix_session_value_suffix")
+            self.assertFalse(verified("session_value"))
             page.write_bytes(fixed)
             style.write_bytes(style.read_bytes() + b" /* modified */")
             self.assertFalse(verified())
 
     def test_only_pinned_positive_examples_are_accepted_for_official_preflight(self):
         from types import SimpleNamespace
-        from unittest.mock import patch
 
-        sys.path.insert(0, str(WRITER.parent))
-        try:
+        with writer_modules():
             import quickpizza
-        finally:
-            sys.path.pop(0)
 
         # The official example also contains registration and negative login cases.
         # The test substitutes a pinned, synthetic example. Never execute the file.
@@ -102,7 +104,7 @@ class DemoInputs(unittest.TestCase):
             source = Path(tmp) / "example.txt"
             args = SimpleNamespace(quickpizza_users=source, quickpizza_test_users=None, execute=False)
             source.write_bytes(data)
-            with patch.object(quickpizza, "EXAMPLES_BLOB", pin, create=True):
+            with patch.object(quickpizza, "EXAMPLES_BLOB", pin):
                 demo = quickpizza.profiles(args, targets)
                 self.assertFalse(demo.controlled)
                 self.assertTrue(demo.distinct)
@@ -114,11 +116,8 @@ class DemoInputs(unittest.TestCase):
 
 class Bindings(unittest.TestCase):
     def test_three_successes_and_correct_totals_do_not_excuse_swapped_cookies(self):
-        sys.path.insert(0, str(WRITER.parent))
-        try:
+        with writer_modules():
             from batch_run import reconcile
-        finally:
-            sys.path.pop(0)
         with tempfile.TemporaryDirectory() as tmp:
             jtl = Path(tmp) / "samples.jtl"
             jtl.write_text(
