@@ -26,7 +26,7 @@ def run(plan, threads, jmeter, selection="ALL", timeout=120, hashes=None, out=No
     command = launcher + [
         "-n",
         "-t",
-        str(plan),
+        str(plan.resolve()),
         "-l",
         "result/full.jtl",
         "-j",

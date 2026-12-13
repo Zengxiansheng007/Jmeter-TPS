@@ -184,6 +184,13 @@ def resend_risk(record, targets):
     )
 
 
+def diagnostic_history(source, target):
+    trail = source / ".private" / "diagnosis" / target
+    attempts = sorted(trail.glob("*.json"))
+    state = json.loads(attempts[-1].read_bytes()) if attempts else {}
+    return state, trail / f"{len(attempts) + 1:06d}.json"
+
+
 def reuse_approval(batch, args, scope):
     try:
         previous = json.loads(args.approval.read_text(encoding="utf-8-sig"))
@@ -203,9 +210,18 @@ def reuse_approval(batch, args, scope):
                 ):
                     batch.errors.append("上轮登录准备中断或未完成，请核实登录结果与重发风险后重新确认")
                     return
-                if source.exists() and resend_risk(json.loads(source.read_text(encoding="utf8")), scope["targets"]):
-                    batch.errors.append("上轮有未确定结果或非只读请求，请用 --resend-uncertain 重新确认重发风险")
+                if source.exists() and resend_risk(
+                    json.loads(source.read_text(encoding="utf8")), scope["targets"]
+                ):
+                    batch.errors.append(
+                        "上轮有未确定结果或非只读请求，请用 --resend-uncertain 重新确认重发风险"
+                    )
                     return
+                for item in scope["targets"]:
+                    state, _ = diagnostic_history(args.approval.parent, item["id"])
+                    if state.get("repeat") or state.get("risk"):
+                        batch.errors.append(f"{item['id']} 诊断后须先补证据、核实重发风险并重新确认")
+                        return
                 batch.authorized = True
                 return
             else:
@@ -269,7 +285,9 @@ def save_checklist(batch, args, manifest):
         lines.append("登录准备单独记录。分别登录两个不同的 QuickPizza 演示账号，再查询评分。")
         if batch.profiles:
             site = "本机受控验证" if batch.profiles.controlled else "官方演示站"
-            lines.append(f"{site} · {batch.profiles.origin} · POST {quickpizza.LOGIN}，账号 1、账号 2 各 1 次。")
+            lines.append(
+                f"{site} · {batch.profiles.origin} · POST {quickpizza.LOGIN}，账号 1、账号 2 各 1 次。"
+            )
     else:
         lines.append("无需登录准备，访客不带账号 Cookie。")
     if len(set(label for label, _ in batch.expected)) == len(batch.targets) and batch.targets:

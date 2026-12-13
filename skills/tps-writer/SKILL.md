@@ -14,6 +14,8 @@ description: 将 Chrome、Edge 复制的 cURL 整理为中文 JMeter 脚本，�
 5. 默认只做离线预检。准备就绪并已获授权时，在原命令加上 `--execute` 和适用的授权参数。按[整批验证说明](references/execution.md)检查 `plan.jmx`、同轮 JTL、实际身份及执行记录。正常路径只运行最终计划一次。不得另外重放原始请求、先用一个账号试跑或为每个目标启动一轮。需要单独调试时，按[GUI 与命令行选择说明](references/selection.md)直接打开原 JMX，调试结果单独存放。
 6. 只有逐组合、版本、原生报告和脱敏检查全部满足要求才能交接。预检文件、原始输入、`.private/` 和 `*.private.log` 只留本机。分享前检查标题、参数、正文、日志及结果中的敏感值。
 
+遇到失败、中断或需要复验时，按[失败定位与整批复验](references/recovery.md)对照证据、评估重发风险。可用 `--from-run 原轮目录 --diagnose T01` 单选。相同症状重复且无新证据时停止重发。
+
 ## QuickPizza 双账号验证
 
 按[演示身份与评分核对说明](references/quickpizza.md)准备固定版本的官方练习数据和两条只读查询。先确认两次登录与三条业务样本的范围，再由 Writer 准备身份。登录准备受阻时，保留记录并停止整批执行。

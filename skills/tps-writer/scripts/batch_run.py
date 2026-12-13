@@ -161,6 +161,8 @@ def run_plan(args, plan, hashes, expected, selection, *, prepared=False):
         preflight_sha256=sha256(out / "preflight.json"),
     )
 
+    if selection != "ALL":
+        record["handoff"] = False
     if prepared:
         record["preparation_sha256"] = sha256(out / "preparation.json")
 
