@@ -350,9 +350,22 @@ class QuickPizza(unittest.TestCase):
         self.assertEqual(len(self.received), 5)
         self.received.clear()
         cmd = [
-            sys.executable, "-B", "-X", "utf8", WRITER, "--jmeter", JMETER,
-            "--from-run", self.out, "--diagnose", "T02", "--out", self.root / "diagnosis",
-            "--approval", self.out / "preflight.json", "--execute",
+            sys.executable,
+            "-B",
+            "-X",
+            "utf8",
+            WRITER,
+            "--jmeter",
+            JMETER,
+            "--from-run",
+            self.out,
+            "--diagnose",
+            "T02",
+            "--out",
+            self.root / "diagnosis",
+            "--approval",
+            self.out / "preflight.json",
+            "--execute",
         ]
         result = subprocess.run(cmd, capture_output=True, encoding="utf8", timeout=90)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

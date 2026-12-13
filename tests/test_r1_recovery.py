@@ -38,7 +38,9 @@ class Recovery(unittest.TestCase):
         class Receiver(BaseHTTPRequestHandler):
             def do_GET(handler):
                 self.received.append((handler.command, handler.path, handler.headers.get("X-Check")))
-                status, body = self.response if handler.path.startswith("/first") else (200, '{"success":true}')
+                status, body = (
+                    self.response if handler.path.startswith("/first") else (200, '{"success":true}')
+                )
                 if status is None:
                     self.waiting.set()
                     self.delay.wait(30)
@@ -60,15 +62,26 @@ class Recovery(unittest.TestCase):
         self.source = self.root / "batch.txt"
         self.source.write_text(
             f"首项\ncurl '{self.base}/first?t=2&t=1' -H 'X-Check: original'\n"
-            f"独立查询\ncurl '{self.base}/next'\n", encoding="utf8",
+            f"独立查询\ncurl '{self.base}/next'\n",
+            encoding="utf8",
         )
         self.inputs = [
-            "--requests", self.source, "--guest-target", "T01", "--guest-target", "T02",
-            "--rule", "T01=success", "--rule", "T02=success",
+            "--requests",
+            self.source,
+            "--guest-target",
+            "T01",
+            "--guest-target",
+            "T02",
+            "--rule",
+            "T01=success",
+            "--rule",
+            "T02=success",
         ]
 
     def submit(self, *args, code=0):
-        p = subprocess.run([*self.cmd, *args], cwd=self.root, capture_output=True, encoding="utf8", timeout=120)
+        p = subprocess.run(
+            [*self.cmd, *args], cwd=self.root, capture_output=True, encoding="utf8", timeout=120
+        )
         self.assertEqual(p.returncode, code, p.stdout + p.stderr)
         self.assertNotIn("PRIVATE_RESPONSE", p.stdout + p.stderr)
         return Path(p.stdout.splitlines()[0])
@@ -89,11 +102,17 @@ class Recovery(unittest.TestCase):
                 self.response = (status, response)
                 self.received.clear()
                 out = self.submit(*args, code=1)
-                self.assertEqual(self.received, [("GET", "/first?t=2&t=1", "original"), ("GET", "/next", None)])
+                self.assertEqual(
+                    self.received, [("GET", "/first?t=2&t=1", "original"), ("GET", "/next", None)]
+                )
                 self.assertIn("/first?t=2&amp;t=1", (out / "plan.jmx").read_text(encoding="utf8"))
-                self.assertIn("Running the test!", (out / "result/full.private.log").read_text(encoding="utf8"))
+                self.assertIn(
+                    "Running the test!", (out / "result/full.private.log").read_text(encoding="utf8")
+                )
                 record = read(out / "result/execution.json")
-                self.assertEqual([(s["target"], s["success"]) for s in record["samples"]], [("T01", False), ("T02", True)])
+                self.assertEqual(
+                    [(s["target"], s["success"]) for s in record["samples"]], [("T01", False), ("T02", True)]
+                )
                 summary = (out / "summary.md").read_text(encoding="utf8")
                 for marker in ("暂不可交接", "T01 · 访客", "布尔值 true", difference, "整批复验"):
                     self.assertIn(marker, summary)
@@ -112,6 +131,14 @@ class Recovery(unittest.TestCase):
         self.assertIn("已尝试 1 次，服务端结果未知", summary)
         self.submit(*self.inputs, "--approval", out / "preflight.json", "--execute", code=2)
         self.assertEqual(len(self.received), 2)
+        select = ["--from-run", out, "--diagnose", "T01"]
+        self.submit(*select, "--approval", out / "preflight.json", "--execute", code=2)
+        request = read(self.submit(*select) / "preflight.json")
+        self.assertTrue(request["resend_uncertain"])
+        self.assertEqual(len(self.received), 2)
+        self.response = (200, '{"success":true}')
+        self.submit(*select, "--authorize", request["scope_sha256"], "--execute")
+        self.assertEqual([p for _, p, _ in self.received[2:]], ["/first?t=2&t=1"])
 
     def test_user_stop_separates_finished_unknown_and_not_started(self):
         self.response = (None, None)
@@ -122,8 +149,12 @@ class Recovery(unittest.TestCase):
         self.inputs.extend(["--guest-target", "T03", "--rule", "T03=success"])
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
         with subprocess.Popen(
-            [*self.cmd, *self.authorize()], cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            encoding="utf8", creationflags=flags,
+            [*self.cmd, *self.authorize()],
+            cwd=self.root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            encoding="utf8",
+            creationflags=flags,
         ) as process:
             self.assertTrue(self.waiting.wait(60))
             process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
@@ -142,9 +173,15 @@ class Recovery(unittest.TestCase):
     def test_single_diagnosis_and_full_recheck_keep_failed_evidence(self):
         args = self.authorize()
         original = self.submit(*args, code=1)
-        files = ["plan.jmx", "result/full.jtl", "result/execution.json", "summary.md", "report/statistics.json"]
+        files = [
+            "plan.jmx",
+            "result/full.jtl",
+            "result/execution.json",
+            "summary.md",
+            "report/statistics.json",
+        ]
         before = {name: (original / name).read_bytes() for name in files}
-        diagnose = ["--from-run", original, "--diagnose", "T01"]
+        diagnose = ["--from-run", original.name, "--diagnose", "T01"]
         preview = self.submit(*diagnose)
         self.assertEqual(read(preview / "preflight.json")["expected"], [["T01", "guest"]])
         self.assertEqual(len(self.received), 2)
@@ -153,24 +190,44 @@ class Recovery(unittest.TestCase):
         self.assertEqual([p for _, p, _ in self.received], ["/first?t=2&t=1", "/next", "/first?t=2&t=1"])
         record = read(isolated / "result/execution.json")
         self.assertEqual(record["selection"], "T01")
+        self.assertFalse(record["handoff"])
         self.assertEqual(record["sha256_before"], read(original / "result/execution.json")["sha256_before"])
         self.assertEqual([s["target"] for s in record["samples"]], ["T01"])
         self.assertIn("暂不可交接", (isolated / "summary.md").read_text(encoding="utf8"))
         self.assertFalse((isolated / "plan.jmx").exists())
-        rerun = self.submit(*self.inputs, "--approval", original / "preflight.json", "--execute")
+        self.source.write_text(self.source.read_text(encoding="utf8").replace("t=2", "t=3"), encoding="utf8")
+        self.submit(*self.inputs, "--approval", original / "preflight.json", "--execute", code=2)
+        revision = read(self.submit(*self.inputs) / "preflight.json")
+        rerun = self.submit(*self.inputs, "--authorize", revision["scope_sha256"], "--execute")
+        self.assertNotEqual(before["plan.jmx"], (rerun / "plan.jmx").read_bytes())
         self.assertEqual(len({rerun, original, isolated}), 3)
-        self.assertEqual([p for _, p, _ in self.received[3:]], ["/first?t=2&t=1", "/next"])
+        self.assertEqual([p for _, p, _ in self.received[3:]], ["/first?t=3&t=1", "/next"])
         self.assertTrue(read(rerun / "result/execution.json")["passed"])
         self.assertEqual(before, {name: (original / name).read_bytes() for name in files})
 
     def test_same_symptom_stops_diagnostic_replays_without_new_evidence(self):
         original = self.submit(*self.authorize(), code=1)
-        args = ["--from-run", original, "--diagnose", "T01", "--approval", original / "preflight.json", "--execute"]
+        args = [
+            "--from-run",
+            original,
+            "--diagnose",
+            "T01",
+            "--approval",
+            original / "preflight.json",
+            "--execute",
+        ]
         first = self.submit(*args, code=1)
         blocked = self.submit(*args, code=2)
         self.assertEqual([p for _, p, _ in self.received], ["/first?t=2&t=1", "/next", "/first?t=2&t=1"])
+        self.submit(*self.inputs, "--approval", original / "preflight.json", "--execute", code=2)
+        self.assertEqual(len(self.received), 3)
         for out in (first, blocked):
             summary = (out / "summary.md").read_text(encoding="utf8")
             self.assertIn("停止重发", summary)
             self.assertIn("待补", summary)
             self.assertIn("实测 字符串", summary)
+        note = self.root / "repair.md"
+        note.write_text("服务已修复字段类型", encoding="utf8")
+        self.response = (200, '{"success":true}')
+        self.submit(*args, "--new-evidence", note)
+        self.assertEqual(len(self.received), 4)

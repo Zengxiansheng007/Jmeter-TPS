@@ -62,11 +62,21 @@ def main():
     args = parser.parse_args()
     if (args.diagnose is None) != (args.from_run is None) or (args.new_evidence and not args.from_run):
         parser.error("单选诊断需同时指定 --diagnose 和 --from-run")
-    if args.from_run and any((
-        args.rule, args.confirmed_code_zero, args.guest_target, args.login_target, args.accounts,
-        args.accounts_stdin, args.ctokens, args.ctoken_target, args.quickpizza, args.quickpizza_users,
-        args.quickpizza_test_users,
-    )):
+    if args.from_run and any(
+        (
+            args.rule,
+            args.confirmed_code_zero,
+            args.guest_target,
+            args.login_target,
+            args.accounts,
+            args.accounts_stdin,
+            args.ctokens,
+            args.ctoken_target,
+            args.quickpizza,
+            args.quickpizza_users,
+            args.quickpizza_test_users,
+        )
+    ):
         parser.error("单选不得修改身份或判据")
     args.out = prepare_output(args.out)
     print(args.out)
