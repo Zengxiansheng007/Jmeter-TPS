@@ -160,6 +160,20 @@ def differences(previous, scope):
     return reasons
 
 
+def resend_risk(record, targets):
+    """A previous read-only approval cannot settle a missing or timed-out result."""
+    labels = {t["id"] for t in targets}
+    return (
+        any(t["method"] not in ("GET", "HEAD", "OPTIONS") for t in targets)
+        or record.get("exit_code") != 0
+        or any(target in labels for target, _ in record["missing"])
+        or any(
+            s["target"] in labels and (s["timeout_state"] or s["responseCode"] == "NO_HTTP")
+            for s in record["samples"]
+        )
+    )
+
+
 def reuse_approval(batch, args, scope):
     try:
         previous = json.loads(args.approval.read_text(encoding="utf-8-sig"))
@@ -172,11 +186,15 @@ def reuse_approval(batch, args, scope):
             if args.resend_uncertain:
                 batch.errors.append("重发安全性不明，请确认本次重发风险后重新授权")
             elif previous["scope_sha256"] == batch.scope_sha256:
+                source = args.approval.parent / "result/execution.json"
+                if source.exists() and resend_risk(json.loads(source.read_text(encoding="utf8")), scope["targets"]):
+                    batch.errors.append("上轮有未确定结果或非只读请求，请用 --resend-uncertain 重新确认重发风险")
+                    return
                 batch.authorized = True
                 return
             else:
                 batch.errors.extend(differences(previous, scope))
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     batch.errors.append("未找到适用的已确认清单，请重新确认当前范围")
 

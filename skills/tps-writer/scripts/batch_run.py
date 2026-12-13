@@ -84,6 +84,9 @@ def summarize(out, record):
     lines.extend(
         ["", "本轮脚本见 plan.jmx，采样记录见 result/full.jtl，启动与核对记录见 result/execution.json。"]
     )
+    from diagnostics import failure_lines
+
+    lines.extend(failure_lines(out, record))
     report = text + "\n".join(lines) + "\n"
     summary.write_text(report, encoding="utf8")
     print(report, end="")
