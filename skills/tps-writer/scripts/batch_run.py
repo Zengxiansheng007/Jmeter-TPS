@@ -155,7 +155,11 @@ def summarize(out, record, batch, checklist):
     report = text + "\n".join(lines) + "\n"
     try:
         record["redacted"] = summary.read_text(encoding="utf8") == checklist and clean_material(
-            out, out / "report", report, private_values(batch)
+            out,
+            out / "report",
+            report,
+            private_values(batch, include_profiles=False),
+            profiles=batch.profiles,
         )
     except (OSError, UnicodeError):
         record["redacted"] = False

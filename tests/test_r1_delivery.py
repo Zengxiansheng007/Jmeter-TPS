@@ -304,12 +304,15 @@ class SharingBoundary(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             source, accounts = folder / "batch.md", folder / "accounts.csv"
-            accounts.write_bytes(b"cookie\nsid=ACCOUNT_LITERAL_911\n")
+            accounts.write_bytes(b"cookie\nsid=ACCOUNT_LITERAL_911; local=127.0.0\n")
             inputs = [
                 "来源 CAPTURE_LITERAL_71\ncurl 'http://127.0.0.1/ok' -b 'sid=CAPTURE_LITERAL_71'",
                 "业务参数\ncurl 'http://127.0.0.1/ok?ctoken=QUERY_LITERAL_72&q=QUERY%5FLITERAL%5F72'",
                 "普通正文\ncurl 'http://127.0.0.1/ok' --data-raw '{\"comment\":\"ACCOUNT_LITERAL_911\"}'",
                 "私有标记\ncurl 'http://127.0.0.1/ok' -H 'X-Note: Bearer OTHER_LITERAL_912'",
+                "curl 'http://127.0.0.1/127.0.0'",
+                "curl 'http://127.0.0.1/query?label=127.0.0'",
+                "curl 'http://127.0.0.1/post' -d 'note=127.0.0'",
             ]
             for i, request in enumerate(inputs):
                 with self.subTest(source=i):
@@ -337,6 +340,8 @@ class SharingBoundary(unittest.TestCase):
                     run = subprocess.run(command, cwd=folder, capture_output=True, timeout=20)
                     self.assertEqual(run.returncode, 2)
                     self.assertNotIn(b"LITERAL", run.stdout + run.stderr)
+                    self.assertEqual(read(out / "preflight.json")["targets"], [])
+                    self.assertFalse((out / "draft.jmx").exists())
                     for file in snapshot(out):
                         self.assertNotIn(b"LITERAL", file.read_bytes())
 

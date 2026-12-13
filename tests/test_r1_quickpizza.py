@@ -55,6 +55,7 @@ class QuickPizza(unittest.TestCase):
         self.root = Path(tmp.name)
         self.received: list[tuple[str, str]] = []
         self.swap_receipt = False
+        self.plan_note = ""
         self.second_replied = threading.Event()
         self.order: list[int] = []
         self.sessions = ["FixtureSessionAlpha", "FixtureSessionBravo"]
@@ -74,6 +75,10 @@ class QuickPizza(unittest.TestCase):
                     return handler.reply(400, {})
                 if handler.path == "/api/quotes" and not cookies:
                     self.received.append(("T01", "guest"))
+                    if self.plan_note:
+                        (plan,) = self.root.rglob("plan.jmx")
+                        with plan.open("a", encoding="utf8") as stream:
+                            stream.write(f"<!-- {self.plan_note} -->")
                     return handler.reply(200, {"quotes": ["本机语录"]})
                 for number, token in enumerate(self.sessions, 1):
                     if handler.path == "/api/ratings" and cookies == ["qp_user_token=" + token]:
@@ -309,6 +314,55 @@ class QuickPizza(unittest.TestCase):
             if path.is_file() and ".private" not in path.parts and not path.name.endswith(".private.log"):
                 for marker in [b"synthetic_user_", b"fixture_only_", b"FixtureSession"]:
                     self.assertNotIn(marker, path.read_bytes(), path.name)
+
+    def test_training_host_or_substring_in_fixed_addresses_allows_verified_handoff(self):
+        host = "127.0.0.1"
+        self.users[0]["password"] = host
+        self.users[1]["password"] = host[:7]
+        scope = self.submit()["scope_sha256"]
+        self.submit("--authorize", scope, "--execute")
+        record = read_json(self.out / "result/execution.json")
+        self.assertTrue(record["redacted"] and record["handoff"])
+        self.assertEqual(self.summary.count(self.origin), 3)
+        self.assertIn(
+            f'<stringProp name="HTTPSampler.domain">{host}</stringProp>',
+            (self.out / "plan.jmx").read_text(encoding="utf8"),
+        )
+        checked = subprocess.run(
+            [sys.executable, "-B", "-X", "utf8", WRITER, "--verify", self.out],
+            capture_output=True,
+            encoding="utf8",
+            timeout=30,
+        )
+        self.assertEqual(checked.returncode, 0, checked.stdout + checked.stderr)
+        self.assertCountEqual(
+            self.received, [("prepare", "1"), ("prepare", "2"), ("T01", "guest"), ("T02", "1"), ("T02", "2")]
+        )
+
+    def test_training_host_is_still_private_in_titles_headers_and_plan_comments(self):
+        host = "127.0.0.1"
+        self.users[0]["password"] = host
+        self.users[1]["password"] = host[:7]
+        clean = self.source.read_text(encoding="utf8")
+        for modified in (
+            clean.replace("查询披萨语录", f"查询 {host}"),
+            clean.replace("curl ", f"curl -H 'X-Note: {host[:7]}' ", 1),
+        ):
+            self.source.write_text(modified, encoding="utf8")
+            blocked = self.submit(code=2)
+            self.assertTrue(any("T01" in e and "私有凭据" in e for e in blocked["errors"]))
+            self.assertFalse(self.received)
+
+        # A matching address in a comment must fail the privacy check independently of the version check.
+        self.source.write_text(clean, encoding="utf8")
+        scope = self.submit()["scope_sha256"]
+        self.plan_note = self.origin + "/api/quotes"
+        self.submit("--authorize", scope, "--execute", code=1)
+        record = read_json(self.out / "result/execution.json")
+        self.assertFalse(record["redacted"])
+        self.assertFalse(record["handoff"])
+        self.assertIn("脱敏", self.summary)
+        self.assertNotIn(host, self.summary)
 
     def test_swapped_session_rows_block_handoff_even_when_report_has_zero_errors(self):
         scope = self.submit()["scope_sha256"]

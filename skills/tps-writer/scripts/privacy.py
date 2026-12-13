@@ -2,6 +2,7 @@
 
 from html import escape, unescape
 import re
+import xml.etree.ElementTree as ET
 from urllib.parse import quote_plus, unquote_plus, urlsplit
 
 
@@ -11,12 +12,12 @@ def cookie_values(row):
     return {value for value in values if len(value) >= 6}
 
 
-def private_values(batch):
+def private_values(batch, *, include_profiles=True):
     values = set(batch.captured)
     for cookie in batch.cookies:
         values.update(cookie_values(cookie))
     values.update(batch.ctokens)
-    if batch.profiles:
+    if include_profiles and batch.profiles:
         for profile in batch.profiles.users:
             values.update(profile.values())
     return values - {""}
@@ -43,22 +44,68 @@ def reject_exposed(batch):
             batch.expected = [pair for pair in batch.expected if pair[0] != target.id]
 
 
-def clean_material(out, report, summary, values):
-    # Input fields are checked above even for short login names and query values. Short substrings
-    # cannot identify secrets in vendor assets, timestamps and metrics (e.g. 1 or admin).
-    markers = {encoded.encode() for v in values if len(v) >= 6 for encoded in (v, escape(v), quote_plus(v))}
-    if any(marker in summary.encode() for marker in markers):
+def markers_for(values):
+    # Short login names and query values are checked in user fields before generating any files.
+    return {encoded.encode() for v in values if len(v) >= 6 for encoded in (v, escape(v), quote_plus(v))}
+
+
+def without_training_addresses(summary, profiles):
+    # Each approved URL has one fixed slot. Keep titles and all other occurrences in the scan.
+    origin = profiles.origin
+    for path in ("/api/quotes", "/api/ratings"):
+        summary = summary.replace(f" · GET {origin}{path}\n", f" · GET {path}\n", 1)
+    site = "本机受控验证" if profiles.controlled else "官方演示站"
+    login = f"\n{site} · {origin} · POST /api/users/token/login，账号 1、账号 2 各 1 次。\n"
+    return summary.replace(login, login.replace(origin, ""), 1).encode()
+
+
+def without_default_host(plan, host):
+    # Check the actual property, then mask just its value in memory. Preserve comments and raw bytes.
+    try:
+        domains = ET.fromstring(plan).findall(
+            "./hashTree/hashTree/hashTree/ConfigTestElement[@guiclass='HttpDefaultsGui']"
+            "/stringProp[@name='HTTPSampler.domain']"
+        )
+    except ET.ParseError:
+        return plan
+    if len(domains) != 1 or domains[0].text != host:
+        return plan
+    field = f'<stringProp name="HTTPSampler.domain">{host}</stringProp>'.encode()
+    return plan.replace(field, b'<stringProp name="HTTPSampler.domain" />', 1)
+
+
+def clean_material(out, report, summary, values, *, profiles=None):
+    markers = markers_for(values)
+    host_markers = set()
+    host = ""
+    if profiles:
+        host = urlsplit(profiles.origin).hostname or ""
+        training = markers_for(value for user in profiles.users for value in user.values())
+        # Never exempt a session, captured value or query token, even if also used by a profile.
+        host_markers = {m for m in training - markers if m in host.encode()}
+        markers.update(training)
+    if not markers:
+        return True
+
+    def exposed(data, *, masked=None, template=False):
+        for marker in markers:
+            if marker in host_markers:
+                if marker in (masked if masked is not None else data):
+                    return True
+            elif marker in data:
+                # JMeter templates include static JS identifiers such as syntheticResponseTime.
+                if not template or re.search(rb"(?<!\w)" + re.escape(marker) + rb"(?!\w)", data):
+                    return True
         return False
-    if markers:
-        for file in [out / "plan.jmx", out / "result/full.jtl", *report.rglob("*")]:
-            if file.is_file():
-                data = file.read_bytes()
-                for marker in markers:
-                    if marker not in data:
-                        continue
-                    # JMeter templates include static JS identifiers such as syntheticResponseTime.
-                    if not file.is_relative_to(report) or re.search(
-                        rb"(?<!\w)" + re.escape(marker) + rb"(?!\w)", data
-                    ):
-                        return False
+
+    visible = without_training_addresses(summary, profiles) if host_markers else None
+    if exposed(summary.encode(), masked=visible):
+        return False
+    plan = out / "plan.jmx"
+    for file in [plan, out / "result/full.jtl", *report.rglob("*")]:
+        if file.is_file():
+            data = file.read_bytes()
+            visible = without_default_host(data, host) if host_markers and file == plan else None
+            if exposed(data, masked=visible, template=file.is_relative_to(report)):
+                return False
     return True
