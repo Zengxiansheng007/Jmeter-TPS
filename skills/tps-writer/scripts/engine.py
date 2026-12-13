@@ -3,6 +3,7 @@
 from pathlib import Path
 import shutil
 import subprocess
+import time
 
 from environment import resolve_java
 
@@ -16,8 +17,8 @@ def launcher_args(jmeter):
     return [java, "-Dfile.encoding=UTF-8", "-Djava.awt.headless=true", "-jar", str(jar)]
 
 
-def run(plan, threads, jmeter, selection="ALL", timeout=120, hashes=None):
-    out = plan.parent
+def run(plan, threads, jmeter, selection="ALL", timeout=120, hashes=None, out=None):
+    out = out or plan.parent
     try:
         launcher = launcher_args(jmeter)
     except FileNotFoundError:
@@ -34,6 +35,7 @@ def run(plan, threads, jmeter, selection="ALL", timeout=120, hashes=None):
         "-o",
         "report",
         "-Jtarget=" + selection,
+        "-Jtps.track=true",
         f"-Jaccounts={threads}",
         "-Jjmeterengine.nongui.port=0",
         "-Jjmeter.exit.check.pause=0",
@@ -61,12 +63,21 @@ def run(plan, threads, jmeter, selection="ALL", timeout=120, hashes=None):
         command.append("-Jjmeter.save.saveservice." + key + "=false")
     with (out / "result/console.private.log").open("xb") as stream:
         try:
-            return subprocess.run(
-                command, cwd=out, stdout=stream, stderr=subprocess.STDOUT, timeout=timeout
-            ).returncode
-        except subprocess.TimeoutExpired:
-            return 124
-        except KeyboardInterrupt:
-            return 130
+            process = subprocess.Popen(command, cwd=out, stdout=stream, stderr=subprocess.STDOUT)
         except OSError:
             return 127
+        # Short waits let Python handle console interrupts on Windows while Java is blocked.
+        with process:
+            deadline = time.monotonic() + timeout
+            try:
+                while time.monotonic() < deadline:
+                    try:
+                        return process.wait(timeout=0.25)
+                    except subprocess.TimeoutExpired:
+                        pass
+                code = 124
+            except KeyboardInterrupt:
+                code = 130
+            process.kill()
+            process.wait()
+            return code

@@ -197,6 +197,12 @@ def reuse_approval(batch, args, scope):
                 batch.errors.append("重发安全性不明，请确认本次重发风险后重新授权")
             elif previous["scope_sha256"] == batch.scope_sha256:
                 source = args.approval.parent / "result/execution.json"
+                preparation = args.approval.parent / "preparation.json"
+                if preparation.exists() and (
+                    not source.exists() or json.loads(preparation.read_bytes()).get("ready") is not True
+                ):
+                    batch.errors.append("上轮登录准备中断或未完成，请核实登录结果与重发风险后重新确认")
+                    return
                 if source.exists() and resend_risk(json.loads(source.read_text(encoding="utf8")), scope["targets"]):
                     batch.errors.append("上轮有未确定结果或非只读请求，请用 --resend-uncertain 重新确认重发风险")
                     return

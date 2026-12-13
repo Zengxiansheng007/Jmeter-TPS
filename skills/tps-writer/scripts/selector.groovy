@@ -67,7 +67,11 @@ if (selected.any { !(it in guests) }) {
 };
 int n = 0;
 ids.eachWithIndex { id, i ->
-    if ((id in selected) && (!(id in guests) || ctx.threadNum == 0)) vars.put('tps_send_'+(++n), labels[i]);
+    if ((id in selected) && (!(id in guests) || ctx.threadNum == 0)) {
+        vars.put('tps_send_'+(++n), labels[i]);
+        def user = (id in guests) ? 'guest' : vars.getObject('tps_rows').indexOf(vars.get('tps_cookie'));
+        vars.put('tps_pair_'+labels[i], id+'.'+user);
+    };
 };
 vars.put('tps_route', 'tps_send');
 return 'tps_send';
