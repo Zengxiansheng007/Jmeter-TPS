@@ -4,7 +4,7 @@
 
 [查看 R1 验收记录](evidence/r1/README.md) · [需求规格](docs/requirements/jmeter-tps-writer-mvp.md) · [决策记录](docs/interviews/jmeter-tps-writer-mvp.md) · [项目术语](GLOSSARY.md)
 
-**R1 验收进度**　2026-12-13，QuickPizza 公开站点首次登录返回 HTTP 401，Writer 停在身份准备阶段，整批未执行，暂不可交接。首次实测对应版本 `dca38d42` 的本机受控测试 65 项通过。
+**R1 验收通过**　2026-12-13，QuickPizza 公开站点两个不同的官方演示身份均登录成功。真实 JMeter 启动一次，访客查语录 1 次，两个账号各查评分 1 次，3 条业务样本全部通过。首次 401 与重新授权后的成功记录分开保留，详见[验收记录](evidence/r1/README.md)。
 
 ## 先离线预检
 
