@@ -57,7 +57,13 @@ def reject_exposed(batch):
             batch.errors[i] = "输入含身份材料，请脱敏后重新导入。"
     for target in list(batch.targets):
         parts = urlsplit(target.url)
-        fields = [*target.titles, parts.path, parts.query, target.body or "", *[v for _, v in target.headers]]
+        fields = [
+            *target.supplied_titles,
+            parts.path,
+            parts.query,
+            target.body or "",
+            *[v for _, v in target.headers],
+        ]
         if any(map(exposed, fields)):
             batch.errors.append(f"{target.id} 标题或业务字段重复使用私有凭据，请移除后重新预检。")
             batch.targets.remove(target)

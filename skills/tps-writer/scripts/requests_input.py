@@ -1,6 +1,6 @@
 """Parse a batch of browser cURLs as data. No command execution."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import re
 import shlex
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
@@ -10,7 +10,6 @@ from privacy import PRIVATE_KEY, cookie_values
 
 @dataclass
 class Target:
-    titles: list[str]
     method: str
     url: str
     headers: list[tuple[str, str]]
@@ -21,6 +20,16 @@ class Target:
     identity: str = ""
     rule: str = ""
     ctoken: bool = False
+    titles: list[str] = field(default_factory=list)
+    supplied_titles: set[str] = field(default_factory=set, repr=False)
+
+    def add_title(self, title: str | None, number: int):
+        # A later alias can match a generated line label. Keep its provenance even after deduplication.
+        if title:
+            self.supplied_titles.add(title)
+        label = title or f"第 {number} 行"
+        if label not in self.titles:
+            self.titles.append(label)
 
 
 def cmd_words(command):
@@ -113,7 +122,7 @@ def contains_private_field(text):
 def checked_title(label, number, errors):
     if INVALID_TEXT.search(label) or "${" in label or contains_private_field(label):
         errors.append(f"第 {number} 行：请提供无凭据和动态表达式的标题")
-        return f"第 {number} 行"
+        return None
     return label
 
 
@@ -124,11 +133,11 @@ def markdown_link(text):
     return link
 
 
-def parse_one(command, title, captured):
+def parse_one(command, captured):
     if INVALID_TEXT.search(command) or any(x in command for x in ("${", "$(", chr(96))):
         raise ValueError("需要静态文本，不能使用动态表达式")
     words = browser_words(command)[1:]
-    if any("${" in word for word in [title, *words]):
+    if any("${" in word for word in words):
         raise ValueError("请求包含 JMeter 表达式，请提供字面值")
     tokens = iter(words)
     headers: list[tuple[str, str]] = []
@@ -164,6 +173,7 @@ def parse_one(command, title, captured):
                 if captured_session or any(ord(c) < 32 for c in value):
                     raise ValueError("请提供唯一完整 Cookie")
                 captured_session = value
+                captured.update(cookie_values(captured_session))
                 if "=" not in value:
                     raise ValueError("请提供完整的本地 Cookie 行")
             elif arg in ("-X", "--request"):
@@ -195,6 +205,7 @@ def parse_one(command, title, captured):
                     if captured_session:
                         raise ValueError("请提供唯一完整 Cookie")
                     captured_session = val.lstrip()
+                    captured.update(cookie_values(captured_session))
                 if name == "content-type":
                     if re.search("multipart/|octet-stream", val, re.I):
                         raise ValueError("需提供可重放的文本正文")
@@ -244,7 +255,6 @@ def parse_one(command, title, captured):
             raise ValueError("正文编码无效") from None
         if not any(k.lower() == "content-type" for k, v in headers):
             headers.append(("Content-Type", "application/x-www-form-urlencoded"))
-    captured.update(cookie_values(captured_session))
     query = []
     for item in parts.query.split("&"):
         key = unquote_plus(item.partition("=")[0]).lower()
@@ -265,7 +275,7 @@ def parse_one(command, title, captured):
         encoding.lower(),
         follow,
     )
-    return identity, Target([title], method, clean, headers, body, encoding, follow)
+    return identity, Target(method, clean, headers, body, encoding, follow)
 
 
 def parse_requests(text, captured):
@@ -279,8 +289,9 @@ def parse_requests(text, captured):
         )
     targets: dict[tuple, Target] = {}
     errors: list[str] = []
-    links: list[tuple[str, str]] = []
+    links: list[tuple[str | None, str, int]] = []
     title = None
+    title_line = 0
     next_line = 1
     for raw in re.split(r"(?<![\\^])\n", text):
         number = next_line
@@ -294,6 +305,7 @@ def parse_requests(text, captured):
                 continue
             if len(cells) != 2:
                 errors.append(f"第 {number} 行：请将表格行重贴为标题和完整 cURL")
+                title = None
                 continue
             title, line = cells
             title = checked_title(title, number, errors)
@@ -305,26 +317,24 @@ def parse_requests(text, captured):
             continue
         if link or line.startswith(("https://", "http://")):
             url = link[2] if link else line
-            aliases = [title] if title else []
+            aliases: list[str | None] = [title] if title else []
             if link and link[1] != url:
                 alias = checked_title(link[1], number, errors)
                 if alias != link[1]:
                     title = None
                     continue
                 aliases.append(alias)
-            for alias in aliases or [f"第 {number} 行"]:
-                links.append((alias, url))
+            if not aliases:
+                aliases.append(None)
+            links.extend((alias, url, number) for alias in aliases)
             title = None
         elif re.match(r"curl(?:\.exe)?\s", line):
-            label = title or f"第 {number} 行"
             try:
-                key, target = parse_one(line, label, captured)
-                if key in targets:
-                    if label not in targets[key].titles:
-                        targets[key].titles.append(label)
-                else:
+                key, target = parse_one(line, captured)
+                if key not in targets:
                     target.id = f"T{len(targets) + 1:02d}"
                     targets[key] = target
+                targets[key].add_title(title, number)
             except (ValueError, UnicodeError) as error:
                 message = (
                     str(error)
@@ -333,25 +343,27 @@ def parse_requests(text, captured):
                     and not str(error).startswith("Port")
                     else "请核对参数、引号及地址"
                 )
-                errors.append(f"{label}：{message}")
+                # Even tokenization can fail before we discover a session copied into the title.
+                errors.append(f"第 {number} 行：{message}")
             title = None
         elif len(line) < 100 and not any(c in line for c in ("=", "://", " -", "@")):
             if title:
-                errors.append(f"{title}：需要完整 cURL")
+                errors.append(f"第 {title_line} 行：需要完整 cURL")
+            title_line = number
             title = checked_title(
                 re.sub(r"^[0-9]+、\s*", "", line.lstrip("# ").rstrip("：:")), number, errors
             )
         else:
             errors.append(f"第 {number} 行：需要完整浏览器 cURL")
+            title = None
     if title:
-        errors.append(f"{title}：需要完整 cURL")
-    for label, url in links:
+        errors.append(f"第 {title_line} 行：需要完整 cURL")
+    for label, url, number in links:
         matches = [target for key, target in targets.items() if key[1].geturl() == url]
         if len(matches) == 1:
-            if label not in matches[0].titles:
-                matches[0].titles.append(label)
+            matches[0].add_title(label, number)
         else:
-            errors.append(f"{label}：链接需对应唯一完整 cURL，请补贴该项")
+            errors.append(f"第 {number} 行：链接需对应唯一完整 cURL，请补贴该项")
     if not targets and not errors:
         errors.append("需要完整 cURL")
     return list(targets.values()), errors

@@ -180,10 +180,9 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
             "判据",
             "T02",
             "账号",
-            "无法消歧",
-            "唯一",
-            "上传",
-            "动态内容",
+            "第 5 行：链接需对应唯一完整 cURL",
+            "第 7 行：上传",
+            "第 9 行：需要静态文本",
             "Java",
             "JMeter",
             "整批未执行",
@@ -384,8 +383,14 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
         self.assertEqual(data["targets"][0]["titles"], ["检索", "另一个标题", "标题链接"])
         self.assertEqual(len(data["targets"]), 1)
         self.assertEqual(len(ET.parse(self.out / "draft.jmx").findall(".//HTTPSamplerProxy")), 1)
-        for title in ("无效链接", "二进制", "多重方法", "敏感正文", "隐藏控制符"):
-            self.assertIn(title, self.summary)
+        for row, reason in (
+            (5, "链接文字与实际地址不同"),
+            (7, "仅支持 JSON"),
+            (9, "每条 cURL 需要唯一请求方法"),
+            (11, "请先移除正文中的敏感凭据"),
+            (14, "需要静态文本"),
+        ):
+            self.assertIn(f"第 {row} 行：{reason}", self.summary)
         for file in self.out.iterdir():
             if file.is_file():
                 self.assertNotIn(b"NEVER_OUTPUT", file.read_bytes())
@@ -411,6 +416,49 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
             for file in self.out.rglob("*"):
                 if file.is_file():
                     self.assertNotIn(marker.encode(), file.read_bytes(), file.name)
+
+    def test_failed_captures_report_the_row_without_repeating_suspect_titles(self):
+        data = self.submit(
+            f"上传备注K5vM2\ncurl '{self.base}/fail' -b 'sid=K5vM2' -F 'doc=@example.txt'\n"
+            f"不支持C8wS5\ncurl '{self.base}/fail' --unknown -H 'Cookie: sid=C8wS5'\n"
+            f"引号不全J3qT7\ncurl '{self.base}/bad' -b 'sid=J3qT7\n"
+            f"缺少命令N7eT0\n-b 'sid=N7eT0'\n"
+            f"正常请求\ncurl '{self.base}/read'\n",
+            "--guest-target",
+            "T01",
+            "--rule",
+            "T01=success",
+            launcher="missing-jmeter.bat",
+            code=2,
+        )
+        self.assertEqual([t["titles"] for t in data["targets"]], [["正常请求"]])
+        self.assertEqual(data["expected"], [["T01", "guest"]])
+        self.assertIn("/read", (self.out / "draft.jmx").read_text(encoding="utf8"))
+        for marker in ("K5vM2", "C8wS5", "J3qT7", "N7eT0"):
+            self.assertNotIn(marker, self.console)
+            for file in self.out.rglob("*"):
+                if file.is_file():
+                    self.assertNotIn(marker.encode(), file.read_bytes(), file.name)
+        for row in (2, 4, 6, 8):
+            self.assertIn(f"第 {row} 行：", self.summary)
+
+    @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
+    def test_only_user_supplied_titles_are_checked_for_short_session_reuse(self):
+        request = f"curl '{self.base}/read' -b 'sid=1'\n"
+        options = ("--guest-target", "T01", "--rule", "T01=success")
+        data = self.submit(request, *options)
+        self.assertEqual(self.status, "pending")
+        self.assertEqual(data["targets"][0]["titles"], ["第 1 行"])
+        self.assertEqual(data["expected"], [["T01", "guest"]])
+        self.assertNotIn("sid=1", (self.out / "draft.jmx").read_text(encoding="utf8"))
+
+        # A user can also supply exactly the generated text as an alias of the same request.
+        for alias in (f"第 1 行\n{request}", f"[第 1 行]({self.base}/read)\n"):
+            with self.subTest(alias=alias):
+                denied = self.submit(request + alias, *options, code=2)
+                self.assertEqual(self.status, "blocked")
+                self.assertEqual(denied["targets"], [])
+                self.assertFalse((self.out / "draft.jmx").exists())
 
     def test_sensitive_keys_and_headers_are_never_echoed(self):
         keys = ("cookie", "authorization", "X-Auth-Token", "session%49d", "credential", "passwd", "sid")
