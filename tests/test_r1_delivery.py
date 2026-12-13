@@ -56,7 +56,10 @@ class Delivery(unittest.TestCase):
 
         class Receiver(BaseHTTPRequestHandler):
             def do_GET(self):
-                if self.path == "/tainted":
+                if self.path == "/missing":
+                    for f in (cls.root / "missing").glob("run-*/summary.md"):
+                        f.unlink(missing_ok=True)
+                elif self.path == "/tainted":
                     for f in (cls.root / "tainted").glob("run-*/summary.md"):
                         with f.open("a", encoding="utf8") as stream:
                             stream.write("PRIVATE_ROW_811")
@@ -81,7 +84,7 @@ class Delivery(unittest.TestCase):
             f"订单列表\ncurl '{cls.base}/mine?ctoken=OLD_QUERY_123'\n",
             encoding="utf8",
         )
-        accounts.write_bytes(b"cookie\nsid=PRIVATE_ROW_811\nsid=PRIVATE_ROW_822\n")
+        accounts.write_bytes(b"cookie\nsid=PRIVATE_ROW_811\nsid=PRIVATE_ROW_822; mode=synthetic\n")
         out = cls.root / "指定目录"
         args = [
             "--requests",
@@ -117,7 +120,11 @@ class Delivery(unittest.TestCase):
     def tearDown(self):
         self.assertCountEqual(
             self.received,
-            [("/front", None), ("/mine", "sid=PRIVATE_ROW_811"), ("/mine", "sid=PRIVATE_ROW_822")],
+            [
+                ("/front", None),
+                ("/mine", "sid=PRIVATE_ROW_811"),
+                ("/mine", "sid=PRIVATE_ROW_822; mode=synthetic"),
+            ],
         )
 
     def test_delivery_matches_the_executed_plan_and_original_titles(self):
@@ -258,10 +265,17 @@ class Delivery(unittest.TestCase):
             self.assertNotIn("--rebuild-report", result)
             self.assertEqual(before, snapshot(self.out))
 
-    def test_tampered_summary_containing_an_account_value_is_never_echoed(self):
-        trial = self.root / "tainted"
-        source = self.root / "tainted.md"
-        source.write_text(f"核对隐私\ncurl '{self.base}/tainted'\n", encoding="utf8")
+    def test_tampered_or_missing_summary_blocks_handoff_without_echoing_account_values(self):
+        for mode in ("missing", "tainted"):
+            with self.subTest(mode=mode):
+                self.verify_bad_summary(mode)
+
+    def verify_bad_summary(self, mode):
+        accounts = self.root / "single-row.csv"
+        accounts.write_bytes(b"cookie\nsid=PRIVATE_ROW_811\n")
+        trial = self.root / mode
+        source = self.root / f"{mode}.md"
+        source.write_text(f"核对隐私\ncurl '{self.base}/{mode}'\n", encoding="utf8")
         args = [
             "--requests",
             source,
@@ -270,7 +284,7 @@ class Delivery(unittest.TestCase):
             "--login-target",
             "T01",
             "--accounts",
-            self.root / "accounts.csv",
+            accounts,
             "--rule",
             "T01=success",
         ]

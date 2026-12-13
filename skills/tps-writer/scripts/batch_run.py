@@ -93,8 +93,9 @@ def coverage_lines(record):
     for target, user in sorted(expected.keys() | counts.keys()):
         count = counts[target, user]
         n = expected.get((target, user), 0)
-        note = "（意外）" if not n else "（缺失）" if not count else "（重复）" if count > 1 else ""
-        lines.append(f"- {combination(target, user)} · 预期 {n} 次，实际 {count} 次{note}")
+        note = "（意外）" if not n else "（重复）" if count > 1 else ""
+        observed = f"实际 {count} 次{note}" if count else "JTL 记录 0 条（缺失，发送情况见下文）"
+        lines.append(f"- {combination(target, user)} · 预期 {n} 次，{observed}")
     for item in record["samples"]:
         label = "通过" if item["success"] else "失败"
         lines.append(
@@ -108,7 +109,7 @@ def rerun_guide(record):
         "",
         "## 版本与材料",
         "",
-        "- 本轮脚本见 plan.jmx，业务样本见 result/full.jtl，原生报告见 report/index.html。",
+        "- 原轮目录提供 plan.jmx 与 result/full.jtl。打开本摘要同目录下的 report/index.html。",
         f"- 本机 result/execution.json 记录本轮执行，引擎日志显示启动 {record['engine_starts']} 次。",
         f"- JTL SHA-256 为 {record['jtl_sha256']}",
         f"- JMX SHA-256 执行前 {record['sha256_before']}",
@@ -133,14 +134,13 @@ def rerun_guide(record):
     return lines
 
 
-def summarize(out, record, batch):
+def summarize(out, record, batch, checklist):
     from diagnostics import failure_lines
     from delivery import REDACTION, audit_initial
     from privacy import clean_material, private_values
 
     summary = out / "summary.md"
-    text = summary.read_text(encoding="utf8")
-    text = text.replace("# 试跑清单\n\n整批未执行，暂不可交接。", "# 接口试跑结果", 1)
+    text = checklist.replace("# 试跑清单\n\n整批未执行，暂不可交接。", "# 接口试跑结果", 1)
     text = text.replace("本地编辑草稿见 draft.jmx，线程组已禁用。\n", "", 1)
     errors = audit_initial(out, record)
     lines = coverage_lines(record) + failure_lines(out, record) + rerun_guide(record)
@@ -154,8 +154,10 @@ def summarize(out, record, batch):
     )
     report = text + "\n".join(lines) + "\n"
     try:
-        record["redacted"] = clean_material(out, out / "report", report, private_values(batch))
-    except OSError:
+        record["redacted"] = summary.read_text(encoding="utf8") == checklist and clean_material(
+            out, out / "report", report, private_values(batch)
+        )
+    except (OSError, UnicodeError):
         record["redacted"] = False
     if not record["redacted"]:
         errors.append(REDACTION)
@@ -180,12 +182,13 @@ def execute(args, batch):
         return 2
     out = args.out
     try:
+        checklist = (out / "summary.md").read_text(encoding="utf8")
         plan, hashes = finalize(out, batch)
     except (ValueError, OSError):
         print("整批未执行，请核对本轮计划和账号文件。")
         return 2
     record = run_plan(args, plan, hashes, batch.expected, "ALL", prepared=bool(batch.profiles))
-    report = summarize(out, record, batch)
+    report = summarize(out, record, batch, checklist)
     save_record(out, record)
     print(report, end="")
     return 0 if record["handoff"] else 1

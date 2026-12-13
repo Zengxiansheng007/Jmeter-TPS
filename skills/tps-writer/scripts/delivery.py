@@ -11,12 +11,13 @@ import engine
 from accounts import read_column
 from batch_run import reconcile, sha256
 from dashboard import checked_hash
+from diagnostics import combination
 from preflight import digest
 from privacy import clean_material, cookie_values
 import quickpizza
 
 
-REDACTION = "脱敏检查未通过。请隔离本轮材料，移除凭据后重新预检和整批复验。"
+REDACTION = "清单变化、缺失或脱敏检查未通过。请隔离本轮材料，核对清单和凭据后重新预检和整批复验。"
 DAMAGED = "本轮记录不完整，请恢复同轮原始证据或另开一轮整批复验。"
 REPORT = "原生报告损坏或逐目标统计不符。仅报告损坏时可用 --rebuild-report 原轮目录 离线重建。"
 INVALID = (OSError, ValueError, TypeError, KeyError, IndexError, AttributeError, csv.Error, RecursionError)
@@ -39,7 +40,10 @@ def accounts_match(out, record, scope):
 
 def engine_starts(out):
     log = out / "result/full.private.log"
-    return log.read_bytes().count(b"Running the test!") if log.is_file() else 0
+    try:
+        return log.read_bytes().count(b"Running the test!")
+    except OSError:
+        return 0
 
 
 def evidence_issues(out, record):
@@ -77,7 +81,11 @@ def evidence_issues(out, record):
         errors.append("JMX 版本变化，旧记录只证明原版本，请用新版本整批复验。")
     if not accounts_match(out, record, scope):
         errors.append("账号材料或身份绑定不符，请核对准备记录与账号行，重新确认后整批复验。")
-    jtl = out / "result/full.jtl"
+    return errors + sample_issues(out / "result/full.jtl", scope, record)
+
+
+def sample_issues(jtl, scope, record):
+    errors = []
     check = reconcile(scope["expected"], jtl)
     if (
         not check["passed"]
@@ -88,8 +96,7 @@ def evidence_issues(out, record):
         errors.append("JTL 缺失、变化或业务样本未通过。请核对原始证据，修复后另开一轮整批复验。")
         for key, reason in (("missing", "缺失"), ("duplicate", "重复"), ("unexpected", "意外")):
             for target, user in check[key]:
-                identity = "访客" if user == "guest" else "账号 " + user
-                errors.append(f"{target} · {identity} · {reason}。")
+                errors.append(f"{combination(target, user)} · {reason}。")
     else:
         targets = {item["id"]: item for item in scope["targets"]}
         for sample in check["samples"]:

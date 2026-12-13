@@ -1,6 +1,7 @@
 """Keep identifiable secrets out of published material, including reused literals."""
 
 from html import escape, unescape
+import re
 from urllib.parse import quote_plus, unquote_plus, urlsplit
 
 
@@ -52,6 +53,12 @@ def clean_material(out, report, summary, values):
         for file in [out / "plan.jmx", out / "result/full.jtl", *report.rglob("*")]:
             if file.is_file():
                 data = file.read_bytes()
-                if any(marker in data for marker in markers):
-                    return False
+                for marker in markers:
+                    if marker not in data:
+                        continue
+                    # JMeter templates include static JS identifiers such as syntheticResponseTime.
+                    if not file.is_relative_to(report) or re.search(
+                        rb"(?<!\w)" + re.escape(marker) + rb"(?!\w)", data
+                    ):
+                        return False
     return True
