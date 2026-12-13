@@ -18,7 +18,7 @@ python -B -X utf8 skills/tps-writer/scripts/writer.py --requests skills/tps-writ
 
 ## 用自己的请求整批验证
 
-1. 把浏览器 cURL 作为文本保存在本机 UTF-8 文件中，按[输入说明](skills/tps-writer/references/input.md)指定各目标的身份和判据。[QuickPizza 双账号验证](skills/tps-writer/references/quickpizza.md)须用两条官方查询和固定版本的本机练习数据重新预检。两条身份记录须对应不同账号，任一登录失败即停止。其他系统只使用已有授权会话。
+1. 把浏览器 cURL 作为文本保存在本机 UTF-8 文件中，按[输入说明](skills/tps-writer/references/input.md)指定各目标的身份和判据。[QuickPizza 双账号验证](skills/tps-writer/references/quickpizza.md)使用两条官方查询和固定版本的基础登录示例重新预检。两条身份记录须对应不同账号，任一登录失败即停止。其他系统只使用已有授权会话。
 2. 首次发送前确认环境、目标、身份、登录准备、预计次数和判据。获准后在对应预检命令上追加 `--authorize <scope_sha256> --execute`，摘要取自该次 `preflight.json`。
 3. 同范围只读查询仍在授权内且可安全重发时，可用 `--approval <已批准的预检文件>` 代替 `--authorize` 和摘要。保留首次授权目录下的 `.private/approval-history` 及各轮私有引用。记录缺失、范围扩大、判据变化或重发风险不明时先重新确认。
 4. 每轮独立保存，默认根目录为当前 Windows 用户实际桌面下的 `jmeter`，可用 `--out` 指定。按[交接说明](skills/tps-writer/references/execution.md)对实际整批目录运行 `python -B -X utf8 skills/tps-writer/scripts/writer.py --verify <轮次目录>`。检查 `plan.jmx` 的 SHA-256、`result/full.jtl` 中的实际身份与断言、`report/index.html` 中的逐目标统计及 `summary.md` 的交接结论。

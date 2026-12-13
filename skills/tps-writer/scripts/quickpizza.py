@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 
 OFFICIAL = "https://quickpizza.grafana.com"
+EXAMPLES_BLOB = "214b2ac5b4bb4591c5f35e25823275d974cf1633"
 USERS_BLOB = "681411efe4bfc390aa639732f618bd11bc90b876"
 LOGIN = "/api/users/token/login"
 EXPIRY = re.compile(
@@ -30,6 +31,7 @@ class Profiles:
     origin: str
     users: list[dict[str, str]] = field(repr=False)
     controlled: bool
+    source_blob: str | None = None
 
     @property
     def distinct(self):
@@ -52,6 +54,22 @@ def decode_json(data):
     )
 
 
+def example_users(data):
+    """Only the two expected-200 login examples in Grafana's pinned k6 input, as data."""
+    # k6/internal/01.quickpizza.js, lines 29 and 93–94. Never run the example, which
+    # also contains registration, intentional failures and unrelated HTTP requests.
+    lines = data.decode("utf8").splitlines()
+    first = lines[28].strip().removeprefix("let data = {").removesuffix("};")
+    second = lines[92].strip() + " " + lines[93].strip().removesuffix(",")
+    users = []
+    for row in (first, second):
+        fields = re.fullmatch(r'username: ("[^"]+"), password: ("[^"]+")', row)
+        if not fields:
+            raise ValueError("官方登录示例结构不符")
+        users.append(dict(username=json.loads(fields[1]), password=json.loads(fields[2])))
+    return users
+
+
 def profiles(args, targets):
     source = args.quickpizza_users or args.quickpizza_test_users
     if not source:
@@ -72,13 +90,17 @@ def profiles(args, targets):
         raise ValueError("T01、T02 验收查询不跟随跳转")
     try:
         data = source.read_bytes()
-        users = decode_json(data)["users"]
-    except (OSError, ValueError, TypeError, KeyError, RecursionError):
+    except OSError:
         raise ValueError("T02 演示身份文件无法读取") from None
+    blob = None
     if not controlled:
         blob = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
-        if blob != USERS_BLOB:
+        if blob not in (EXAMPLES_BLOB, USERS_BLOB):
             raise ValueError("T02 官方演示数据版本不符，请核对固定来源的原始文件")
+    try:
+        users = example_users(data) if blob == EXAMPLES_BLOB else decode_json(data)["users"]
+    except (IndexError, ValueError, TypeError, KeyError, RecursionError):
+        raise ValueError("T02 演示身份文件无法读取") from None
     selected = []
     for number in (1, 2):
         if not isinstance(users, list) or len(users) < number or not isinstance(users[number - 1], dict):
@@ -90,7 +112,7 @@ def profiles(args, targets):
         if controlled and not name.startswith("synthetic_"):
             raise ValueError(f"T02 账号 {number} 须使用本机专用虚构身份")
         selected.append(dict(username=name, password=password))
-    pair = Profiles(origin, selected, controlled)
+    pair = Profiles(origin, selected, controlled, blob)
     if not pair.distinct:
         raise ValueError("T02 演示身份重复，待补与账号 1 不同的账号 2")
     return pair
@@ -105,6 +127,21 @@ def has_login_hint(value):
     if isinstance(value, list):
         return any(map(has_login_hint, value))
     return False
+
+
+def denied_reason(response):
+    """Report only recognized error categories. Do not echo response bodies or headers."""
+    try:
+        raw = response.read(1025)
+        if len(raw) <= 1024:
+            error = decode_json(raw)
+            if error == {"error": "authentication failed"}:
+                return "演示账号未初始化或凭据不匹配，请核对演示数据来源与站点版本"
+            if error == {"error": "invalid csrf token"}:
+                return "请求校验失败，请核对登录方式与站点版本"
+    except (ValueError, OSError, HTTPException, RecursionError):
+        pass
+    return "原因未确认，请核对演示身份和站点版本"
 
 
 def login(profiles, user, attempt):
@@ -126,6 +163,8 @@ def login(profiles, user, attempt):
         attempt["http_status"] = response.status
         if response.status != 200:
             attempt["reason"] = f"登录返回 HTTP {response.status}"
+            if response.status == 401:
+                attempt["reason"] += "，" + denied_reason(response)
             return None
         raw = response.read(65537)
         if len(raw) > 65536:
@@ -174,6 +213,7 @@ def prepare_sessions(out, batch):
         site="loopback" if demo.controlled else "official",
         scope_sha256=batch.scope_sha256,
         distinct_identities=demo.distinct,
+        demo_source_blob=demo.source_blob,
         ready=False,
         attempts=[],
     )

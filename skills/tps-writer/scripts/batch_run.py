@@ -134,7 +134,8 @@ def rerun_guide(record):
     return lines
 
 
-def summarize(out, record, batch, checklist):
+def summarize(out, record, batch, checklist, jmeter):
+    from engine import report_templates
     from diagnostics import failure_lines
     from delivery import REDACTION, audit_initial
     from privacy import clean_material, private_values
@@ -160,6 +161,7 @@ def summarize(out, record, batch, checklist):
             report,
             private_values(batch, include_profiles=False),
             profiles=batch.profiles,
+            templates=report_templates(jmeter) if batch.profiles else None,
         )
     except (OSError, UnicodeError):
         record["redacted"] = False
@@ -195,7 +197,7 @@ def execute(args, batch):
     record = run_plan(args, plan, hashes, batch.expected, "ALL", prepared=bool(batch.profiles))
     batch.approval.finish(record, [{"id": t.id, "method": t.method} for t in batch.targets])
     record["repeated"] = [label for label, state in batch.approval.targets.items() if state["repeat"]]
-    report = summarize(out, record, batch, checklist)
+    report = summarize(out, record, batch, checklist, args.jmeter)
     save_record(out, record)
     print(report, end="")
     return 0 if record["handoff"] else 1

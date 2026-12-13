@@ -18,4 +18,4 @@ description: 将 Chrome、Edge 复制的 cURL 整理为中文 JMeter 脚本，�
 
 ## QuickPizza 双账号验证
 
-按[演示身份与评分核对说明](references/quickpizza.md)准备固定版本的官方练习数据和两条只读查询。先确认两次登录与三条业务样本的范围，再由 Writer 准备身份。登录准备受阻时，保留记录并停止整批执行。
+按[演示身份与评分核对说明](references/quickpizza.md)准备固定版本的官方基础登录示例和两条只读查询。只读取示例，不运行示例脚本。先确认两次登录与三条业务样本的范围，再由 Writer 准备身份。登录准备受阻时，保留记录并停止整批执行。

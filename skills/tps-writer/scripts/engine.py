@@ -8,6 +8,11 @@ import time
 from environment import resolve_java
 
 
+def report_templates(jmeter):
+    launcher = shutil.which(str(jmeter))
+    return Path(launcher).resolve().parent / "report-template" if launcher else None
+
+
 def launcher_args(jmeter):
     launcher = shutil.which(str(jmeter))
     java = resolve_java()

@@ -24,6 +24,94 @@ def read_json(path):
     return json.loads(path.read_text(encoding="utf8"))
 
 
+class DemoInputs(unittest.TestCase):
+    def test_only_unmodified_template_text_can_match_a_demo_display_name(self):
+        sys.path.insert(0, str(WRITER.parent))
+        try:
+            from privacy import clean_material
+            from quickpizza import Profiles
+        finally:
+            sys.path.pop(0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            templates = root / "templates"
+            report = root / "report"
+            for folder in (templates, report, root / "result"):
+                folder.mkdir()
+            (root / "plan.jmx").write_bytes(b"<plan/>")
+            (root / "result/full.jtl").write_bytes(b"business")
+            name = "synthetic_style"
+            users = [
+                dict(username=name, password="fixture_only_a"),
+                dict(username="synthetic_b", password="fixture_only_b"),
+            ]
+            demo = Profiles("http://127.0.0.1:12345", users, True)
+            fixed = b'<div class="synthetic_style">Card</div>\n'
+            (templates / "index.html.fmkr").write_bytes(fixed + b"${title}\n")
+            page = report / "index.html"
+            page.write_bytes(fixed + b"Report\n")
+            (templates / "theme.css").write_bytes(b".synthetic_style{}")
+            style = report / "theme.css"
+            style.write_bytes(b".synthetic_style{}")
+
+            def verified(*values):
+                return clean_material(root, report, "ok", set(values), profiles=demo, templates=templates)
+
+            self.assertTrue(verified())
+            self.assertFalse(verified(name))  # A real session marker is never exempt.
+            users[1]["password"] = name
+            self.assertFalse(verified())
+            users[1]["password"] = "fixture_only_b"
+            for extra in (fixed, b"synthetic_style", b"fixture_only_b", b"unrelated synthetic_style"):
+                page.write_bytes(fixed + extra)
+                self.assertFalse(verified())
+            page.write_bytes(fixed)
+            style.write_bytes(style.read_bytes() + b" /* modified */")
+            self.assertFalse(verified())
+
+    def test_only_pinned_positive_examples_are_accepted_for_official_preflight(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        sys.path.insert(0, str(WRITER.parent))
+        try:
+            import quickpizza
+        finally:
+            sys.path.pop(0)
+
+        # The official example also contains registration and negative login cases.
+        # The test substitutes a pinned, synthetic example. Never execute the file.
+        lines = [""] * 103
+        lines[28] = '    let data = {username: "synthetic_first", password: "fixture_1"};'
+        lines[80] = '      username: "synthetic_wrong",'
+        lines[81] = '      password: "wrong",'
+        lines[92] = '      username: "synthetic_second",'
+        lines[93] = '      password: "fixture_2",'
+        data = "\n".join(lines).encode()
+        pin = hashlib.sha1(f"blob {len(data)}\0".encode() + data).hexdigest()
+        expected = [
+            {"username": "synthetic_first", "password": "fixture_1"},
+            {"username": "synthetic_second", "password": "fixture_2"},
+        ]
+        targets = [
+            SimpleNamespace(url=quickpizza.OFFICIAL + path, follow=False)
+            for path in ("/api/quotes", "/api/ratings")
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "example.txt"
+            args = SimpleNamespace(quickpizza_users=source, quickpizza_test_users=None, execute=False)
+            source.write_bytes(data)
+            with patch.object(quickpizza, "EXAMPLES_BLOB", pin, create=True):
+                demo = quickpizza.profiles(args, targets)
+                self.assertFalse(demo.controlled)
+                self.assertTrue(demo.distinct)
+                self.assertEqual(demo.users, expected)
+                source.write_bytes(data + b" ")
+                with self.assertRaisesRegex(ValueError, "版本"):
+                    quickpizza.profiles(args, targets)
+
+
 class Bindings(unittest.TestCase):
     def test_three_successes_and_correct_totals_do_not_excuse_swapped_cookies(self):
         sys.path.insert(0, str(WRITER.parent))
@@ -59,6 +147,7 @@ class QuickPizza(unittest.TestCase):
         self.second_replied = threading.Event()
         self.order: list[int] = []
         self.sessions = ["FixtureSessionAlpha", "FixtureSessionBravo"]
+        self.first_result: tuple[int, object] = (200, {"token": self.sessions[0]})
         self.second_result: tuple[int, object] | None = (200, {"token": self.sessions[1]})
 
         class Receiver(BaseHTTPRequestHandler):
@@ -124,7 +213,7 @@ class QuickPizza(unittest.TestCase):
                 index = self.users.index(person)
                 self.received.append(("prepare", str(index + 1)))
                 if index == 0:
-                    return handler.reply(200, {"token": self.sessions[0]})
+                    return handler.reply(*self.first_result)
                 if self.second_result is None:
                     handler.close_connection = True
                     return
@@ -225,6 +314,30 @@ class QuickPizza(unittest.TestCase):
                 self.submit(code=2)  # offline, even for a malformed fixture bearing the public URL
                 self.assertIn(reason, self.summary)
         self.assertEqual(self.received, [])
+
+    def test_first_login_401_has_a_sanitized_reason_and_stops_without_retry(self):
+        scope = self.submit()["scope_sha256"]
+        for payload, wanted in [
+            ({"error": "authentication failed"}, "账号未初始化或凭据不匹配"),
+            ({"error": "invalid csrf token"}, "请求校验失败"),
+            ({"error": "private_marker"}, "原因未确认"),
+            (b"private_marker", "原因未确认"),
+        ]:
+            with self.subTest(reason=wanted):
+                self.received.clear()
+                self.first_result = (401, payload)
+                self.submit("--authorize", scope, "--execute", code=2)
+                self.assertEqual(self.received, [("prepare", "1")])
+                receipt = read_json(self.out / "preparation.json")
+                self.assertFalse(receipt["ready"])
+                (attempt,) = receipt["attempts"]
+                self.assertEqual((attempt["http_status"], attempt["status"]), (401, "failed"))
+                self.assertIsNone(attempt["session_row"])
+                self.assertIn(wanted, attempt["reason"])
+                self.assertIn("HTTP 401", self.summary)
+                self.assertNotIn("private_marker", self.summary + str(receipt))
+                self.assertFalse((self.out / "result").exists())
+                self.assertFalse((self.out / ".private/accounts.csv").exists())
 
     def test_second_login_failure_is_recorded_without_business_or_retry(self):
         self.second_result = (302, {"message": "private_response"})
@@ -407,7 +520,8 @@ class QuickPizza(unittest.TestCase):
         self.submit("--approval", self.out / "preflight.json", "--execute")
         self.assertEqual(len(self.received), 5)
         self.received.clear()
-        cmd = [
+        assert JMETER
+        cmd: list[str | Path] = [
             sys.executable,
             "-B",
             "-X",

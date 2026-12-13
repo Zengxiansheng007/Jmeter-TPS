@@ -280,6 +280,10 @@ def save_checklist(batch, args, manifest):
     if batch.quickpizza and any(t.identity == "login" for t in batch.targets):
         lines.append("登录准备单独记录。分别登录两个不同的 QuickPizza 演示账号，再查询评分。")
         if batch.profiles:
+            if batch.profiles.source_blob == quickpizza.EXAMPLES_BLOB:
+                lines.append("官方基础登录示例 · 账号 1 为预置演示用户，账号 2 为共享演示用户。")
+            elif batch.profiles.source_blob == quickpizza.USERS_BLOB:
+                lines.append("官方百人练习数据 · 需要站点已初始化这批账号。失败后不会自动切换身份。")
             site = "本机受控验证" if batch.profiles.controlled else "官方演示站"
             lines.append(
                 f"{site} · {batch.profiles.origin} · POST {quickpizza.LOGIN}，账号 1、账号 2 各 1 次。"

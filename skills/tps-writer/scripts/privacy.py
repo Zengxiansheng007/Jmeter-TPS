@@ -1,5 +1,6 @@
 """Keep identifiable secrets out of published material, including reused literals."""
 
+from collections import Counter
 from html import escape, unescape
 import re
 import xml.etree.ElementTree as ET
@@ -102,28 +103,54 @@ def without_default_host(plan, host):
     return plan.replace(field, b'<stringProp name="HTTPSampler.domain" />', 1)
 
 
-def clean_material(out, report, summary, values, *, profiles=None):
+def template_text_only(templates, relative, data, marker):
+    """Recognize a demo name in a shipped asset or unchanged FreeMarker lines only."""
+    if templates is None:
+        return False
+    asset = templates / relative
+    if asset.is_file():
+        return asset.read_bytes() == data
+    source = asset.with_name(asset.name + ".fmkr")
+    if not source.is_file():
+        return False
+    fixed = Counter(
+        line for line in source.read_bytes().splitlines()
+        if marker in line and b"${" not in line and b"<#" not in line
+    )
+    return Counter(line for line in data.splitlines() if marker in line) <= fixed
+
+
+def clean_material(out, report, summary, values, *, profiles=None, templates=None):
     markers = markers_for(values)
     host_markers = set()
+    demo_names = set()
     host = ""
     if profiles:
         host = urlsplit(profiles.origin).hostname or ""
         training = markers_for(value for user in profiles.users for value in user.values())
         # Never exempt a session, captured value or query token, even if also used by a profile.
         host_markers = {m for m in training - markers if m in host.encode()}
+        names = markers_for(user["username"] for user in profiles.users)
+        passwords = markers_for(user["password"] for user in profiles.users)
+        demo_names = names - passwords - markers
         markers.update(training)
     if not markers:
         return True
 
-    def exposed(data, *, masked=None, template=False):
+    def exposed(data, *, masked=None, asset=None):
         for marker in markers:
             if marker in host_markers:
                 if marker in (masked if masked is not None else data):
                     return True
             elif marker in data:
                 # JMeter templates include static JS identifiers such as syntheticResponseTime.
-                if not template or re.search(rb"(?<!\w)" + re.escape(marker) + rb"(?!\w)", data):
-                    return True
+                if asset is not None:
+                    if marker in demo_names:
+                        if template_text_only(templates, asset, data, marker):
+                            continue
+                    elif not re.search(rb"(?<!\w)" + re.escape(marker) + rb"(?!\w)", data):
+                        continue
+                return True
         return False
 
     visible = without_training_addresses(summary, profiles) if host_markers else None
@@ -134,6 +161,7 @@ def clean_material(out, report, summary, values, *, profiles=None):
         if file.is_file():
             data = file.read_bytes()
             visible = without_default_host(data, host) if host_markers and file == plan else None
-            if exposed(data, masked=visible, template=file.is_relative_to(report)):
+            asset = file.relative_to(report) if file.is_relative_to(report) else None
+            if exposed(data, masked=visible, asset=asset):
                 return False
     return True

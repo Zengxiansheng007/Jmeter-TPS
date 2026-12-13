@@ -46,7 +46,7 @@ def main():
     parser.add_argument("--confirmed-code-zero", action="append", metavar="T01", default=[])
     parser.add_argument("--quickpizza", action="store_true", help="使用 QuickPizza 只读查询和双账号约定")
     profiles = parser.add_mutually_exclusive_group()
-    profiles.add_argument("--quickpizza-users", type=Path, help="官方演示站固定版本的练习数据 JSON")
+    profiles.add_argument("--quickpizza-users", type=Path, help="官方演示站固定版本的基础登录示例（仅读取）或百人练习 JSON")
     profiles.add_argument("--quickpizza-test-users", type=Path, help="仅限本机受控环境的虚构身份 JSON")
     accounts = parser.add_mutually_exclusive_group()
     accounts.add_argument("--accounts", type=Path, help="UTF-8 单列 cookie 账号文件")
