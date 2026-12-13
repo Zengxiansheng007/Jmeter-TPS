@@ -1,0 +1,327 @@
+"""R1 #2. Exercise the Writer CLI, observable drafts and a loopback receiver."""
+
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+import xml.etree.ElementTree as ET
+
+
+WRITER = Path(__file__).resolve().parents[1] / "skills/tps-writer/scripts/writer.py"
+JMETER = shutil.which("jmeter.bat") or shutil.which("jmeter")
+if os.environ.get("JMETER_HOME"):
+    JMETER = str(Path(os.environ["JMETER_HOME"]) / "bin" / ("jmeter.bat" if os.name == "nt" else "jmeter"))
+
+
+class Preflight(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.received = []
+
+        class Receiver(BaseHTTPRequestHandler):
+            def handle_one_request(handler):
+                self.received.append(handler.client_address)
+                super().handle_one_request()
+
+        server = HTTPServer(("127.0.0.1", 0), Receiver)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+        self.base = f"http://127.0.0.1:{server.server_port}"
+
+    def tearDown(self):
+        self.assertEqual(self.received, [], "预检不得登录或发送业务请求")
+
+    def submit(self, text, *options, code=0, launcher=JMETER, stdin=None):
+        source = self.root / "batch.md"
+        source.write_text(text, encoding="utf8")
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-X",
+                "utf8",
+                str(WRITER),
+                "--requests",
+                str(source),
+                "--out",
+                str(self.root / "runs"),
+                "--jmeter",
+                launcher or "jmeter.bat",
+                *options,
+            ],
+            input=stdin,
+            cwd=self.root,
+            capture_output=True,
+            encoding="utf8",
+            timeout=90,
+        )
+        self.assertEqual(result.returncode, code, result.stderr + result.stdout)
+        self.out = Path(result.stdout.splitlines()[0])
+        self.summary = (self.out / "summary.md").read_text(encoding="utf8")
+        self.status = (self.out / "preflight.status").read_text(encoding="utf8").strip()
+        return json.loads((self.out / "preflight.json").read_text(encoding="utf8"))
+
+    @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
+    def test_equivalent_browser_requests_and_aliases_share_one_editable_draft(self):
+        url = self.base + "/v2/a/b?x=1&x=2&flag&k=a%20b"
+        data = self.submit(
+            f"## 查询清单\ncurl '{url}' \\\n  -H 'X-Business: app'\n"
+            f'命令提示符\ncurl ^"{url.replace("&", "^&")}^" ^\n  -H ^"X-Business: app^"\n'
+            f'| 标题 | 请求 |\n| --- | --- |\n| 表格标题 | curl.exe "{url}" -H "x-business: app" |\n'
+            f"[别名]({url})",
+            "--guest-target",
+            "T01",
+            "--rule",
+            "T01=success",
+        )
+        self.assertEqual(self.status, "pending")
+        self.assertEqual(data["expected"], [["T01", "guest"]])
+        self.assertEqual(data["targets"][0]["titles"], ["查询清单", "命令提示符", "表格标题", "别名"])
+        tree = ET.parse(self.out / "draft.jmx")
+        self.assertEqual(tree.find(".//ThreadGroup").get("enabled"), "false")
+        (sampler,) = tree.findall(".//HTTPSamplerProxy")
+        self.assertEqual(sampler.get("testname"), "查询清单 [T01]")
+        self.assertEqual(sampler.findtext("*[@name='HTTPSampler.path']"), "/v2/a/b?x=1&x=2&flag&k=a%20b")
+        self.assertEqual(tree.findtext(".//HeaderManager//*[@name='Header.value']"), "app")
+        self.assertIn("整批未执行", self.summary)
+
+    @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
+    def test_distinct_requests_preserve_method_origin_query_headers_encoding_and_body(self):
+        url = self.base + "/v1/orders?a=2&a=1"
+        raw = r"""JSON 新建
+curl 'URL' -H 'Content-Type: application/json' --data-raw '{"n":"雪"}'
+JSON 修改
+curl 'URL' -H 'Content-Type: application/json' --data-raw '{"n":"风"}'
+仅方法不同
+curl -X PUT 'URL' -H 'Content-Type: application/json' --data-raw '{"n":"雪"}'
+仅业务头不同
+curl 'URL' -H 'Content-Type: application/json' -H 'X-Action: old' --data-raw '{"n":"雪"}'
+表单
+curl 'URL' --data 'x=1&x=2+3&k=%2f'
+纯文本
+curl 'URL' -H 'Content-Type: text/plain; charset=GBK' --data-raw $'中文\r\n尾'
+纯文本 UTF
+curl 'URL' -H 'Content-Type: text/plain; charset=UTF-8' --data-raw $'中文\r\n尾'
+仅查询顺序不同
+curl 'REVERSE' -H 'Content-Type: application/json' --data-raw '{"n":"雪"}'
+例外地址
+curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/json' --data-raw '{"n":"雪"}'
+"""
+        data = self.submit(
+            raw.replace("URL", url).replace("REVERSE", self.base + "/v1/orders?a=1&a=2"),
+            *[
+                s
+                for i in range(1, 10)
+                for s in ("--guest-target", f"T{i:02d}", "--rule", f"T{i:02d}=success")
+            ],
+        )
+        self.assertEqual([t["id"] for t in data["targets"]], [f"T{i:02d}" for i in range(1, 10)])
+        tree = ET.parse(self.out / "draft.jmx")
+        defaults = tree.find(".//ConfigTestElement")
+        samplers = tree.findall(".//HTTPSamplerProxy")
+
+        def values(node, *fields):
+            return tuple(node.findtext(f"*[@name='HTTPSampler.{k}']") for k in fields)
+
+        address = ("protocol", "domain", "port")
+        self.assertEqual(values(defaults, *address), ("http", "127.0.0.1", self.base.split(":")[-1]))
+        self.assertEqual(values(samplers[0], *address), ("", "", ""))
+        self.assertEqual(values(samplers[-1], *address), ("https", "example.invalid", "443"))
+        self.assertEqual(values(samplers[2], "method", "path"), ("PUT", "/v1/orders?a=2&a=1"))
+        self.assertEqual(values(samplers[7], "path"), ("/v1/orders?a=1&a=2",))
+        self.assertEqual(
+            [s.findtext(".//*[@name='Argument.value']") for s in samplers[:7]],
+            [
+                '{"n":"雪"}',
+                '{"n":"风"}',
+                '{"n":"雪"}',
+                '{"n":"雪"}',
+                "x=1&x=2+3&k=%2f",
+                "中文\r\n尾",
+                "中文\r\n尾",
+            ],
+        )
+        self.assertEqual(values(samplers[5], "contentEncoding"), ("GBK",))
+        self.assertEqual(values(samplers[6], "contentEncoding"), ("UTF-8",))
+
+    def test_one_blocked_checklist_retains_partial_draft_and_no_credentials(self):
+        data = self.submit(
+            f"读取信息\ncurl '{self.base}/info?ctoken=LOCAL_QUERY' -b 'sid=LOCAL_ONLY'\n"
+            f"需登录\ncurl '{self.base}/info?ctoken=LOCAL_QUERY' -X DELETE\n"
+            f"[无法消歧]({self.base}/info?ctoken=LOCAL_QUERY)\n"
+            f"上传\ncurl '{self.base}/upload' -F 'doc=@example.txt'\n"
+            f"动态内容\ncurl '{self.base}/bad' --data-raw '$(echo attempt > executed.txt)'\n",
+            "--login-target",
+            "T02",
+            "--rule",
+            "T02=success",
+            launcher="missing-jmeter.bat",
+            code=2,
+        )
+        self.assertFalse((self.root / "executed.txt").exists())
+        self.assertEqual(self.status, "blocked")
+        self.assertFalse(data["authorized"])
+        self.assertEqual(len(ET.parse(self.out / "draft.jmx").findall(".//HTTPSamplerProxy")), 2)
+        for hint in (
+            "T01",
+            "读取信息",
+            "身份",
+            "判据",
+            "T02",
+            "账号",
+            "无法消歧",
+            "唯一",
+            "上传",
+            "动态内容",
+            "Java",
+            "JMeter",
+            "整批未执行",
+            "暂不可交接",
+        ):
+            self.assertIn(hint, self.summary)
+        for file in self.out.iterdir():
+            if file.is_file():
+                self.assertNotIn(b"LOCAL_", file.read_bytes())
+
+    @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
+    def test_quickpizza_authorization_covers_preparation_and_all_pairs_without_sending(self):
+        text = (
+            f"查询披萨语录\ncurl '{self.base}/api/quotes'\n" f"查询我的评分\ncurl '{self.base}/api/ratings'\n"
+        )
+        pending = self.submit(text, "--quickpizza")
+        self.assertEqual(self.status, "pending")
+        self.assertFalse(pending["authorized"])
+        self.assertTrue(pending["quickpizza"])
+        home = Path(JMETER).resolve().parents[1]
+        classpath = os.pathsep.join(str(home / d / "*") for d in ("bin", "lib", "lib/ext"))
+        java = shutil.which("java") or "java"
+        if os.environ.get("JAVA_HOME"):
+            java = str(Path(os.environ["JAVA_HOME"]) / "bin" / "java")
+        gui = subprocess.run(
+            [
+                java,
+                "-Dfile.encoding=UTF-8",
+                "-Djava.awt.headless=true",
+                "-cp",
+                classpath,
+                "groovy.ui.GroovyMain",
+                Path(__file__).with_name("r1_preflight_gui.groovy"),
+                home,
+                self.out / "draft.jmx",
+                self.base.split(":")[-1],
+            ],
+            capture_output=True,
+            encoding="utf8",
+            timeout=60,
+            cwd=self.root,
+        )
+        self.assertEqual(gui.returncode, 0, gui.stderr + gui.stdout)
+        self.assertEqual(pending["expected"], [["T01", "guest"], ["T02", "1"], ["T02", "2"]])
+        for hint in (
+            "登录准备",
+            "两个不同",
+            "访客",
+            "3 条业务样本",
+            "HTTP 200",
+            "非空字符串数组",
+            "ratings",
+            "允许为空",
+            "无登录失效",
+            self.base,
+        ):
+            self.assertIn(hint, self.summary)
+        approved = self.submit(text, "--quickpizza", "--authorize", pending["scope_sha256"])
+        self.assertTrue(approved["authorized"])
+        self.assertEqual(self.status, "approved")
+        prior = self.out / "preflight.json"
+        reused = self.submit(text, "--quickpizza", "--approval", prior)
+        self.assertTrue(reused["authorized"])
+        self.assertIn("沿用", self.summary)
+        self.assertNotEqual(self.out, prior.parent)
+        self.assertEqual(json.loads(prior.read_text(encoding="utf8")), approved)
+        self.assertFalse((self.out / "result").exists())
+
+    @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
+    def test_approved_scope_is_bound_to_request_rules_accounts_and_replay_risk(self):
+        text = f"读取订单\ncurl '{self.base}/order?ctoken=OLD_CAPTURE' -H 'Cookie: sid=OLD_CAPTURE'\n"
+        source = self.root / "local.tsv"
+        source.write_text("cookie\nsid=LOCAL_ONE\nsid=LOCAL_TWO\n", encoding="utf8")
+        base = ("--login-target", "T01", "--accounts", source)
+        options = (*base, "--rule", "T01=success")
+        pending = self.submit(text, *options)
+        self.assertEqual(pending["expected"], [["T01", "1"], ["T01", "2"]])
+        approved = self.submit(text, *options, "--authorize", pending["scope_sha256"])
+        self.assertTrue(approved["authorized"])
+        prior = self.out / "preflight.json"
+        self.assertNotIn("OLD_CAPTURE", (self.out / "draft.jmx").read_text(encoding="utf8"))
+        self.assertNotIn("LOCAL_", prior.read_text(encoding="utf8"))
+        for updated, flags, detail in (
+            (
+                text + f"新增目标\ncurl '{self.base}/new'\n",
+                (*options, "--guest-target", "T02", "--rule", "T02=ratings"),
+                "新增",
+            ),
+            (text, (*base, "--confirmed-code-zero", "T01"), "判据"),
+            (text.replace("curl ", "curl -L "), options, "跳转"),
+            (text, (*options, "--resend-uncertain"), "重发"),
+        ):
+            with self.subTest(detail=detail):
+                refused = self.submit(updated, *flags, "--approval", prior, code=2)
+                self.assertFalse(refused["authorized"])
+                self.assertNotEqual(refused["scope_sha256"], pending["scope_sha256"])
+                self.assertIn(detail, " ".join(refused["errors"]))
+        source.write_text("cookie\nsid=LOCAL_TWO\nsid=LOCAL_ONE\n", encoding="utf8")
+        refused = self.submit(text, *options, "--approval", prior, code=2)
+        self.assertFalse(refused["authorized"])
+        self.assertIn("账号", " ".join(refused["errors"]))
+
+    def test_markdown_wrapped_url_and_unsafe_material_do_not_break_the_draft(self):
+        url = self.base + "/api/search?x=1"
+        data = self.submit(
+            f"检索\ncurl '[{url}]({url})'\n"
+            f"| 另一个标题 | [标题链接]({url}) |\n"
+            f"无效链接\ncurl '[{url}]({self.base}/other)'\n"
+            f"二进制\ncurl '{self.base}/image' -H 'Content-Type: image/png' -d abc\n"
+            f"多重方法\ncurl '{self.base}/edit' -X GET -X DELETE\n"
+            f"敏感正文\ncurl '{self.base}/update' -d 'password=NEVER_OUTPUT'\n"
+            f"[cookie=NEVER_OUTPUT]({url})\n"
+            f"隐藏控制符\ncurl '{self.base}/invalid' --data-raw 'a\x02b'\n",
+            launcher="missing-jmeter.bat",
+            code=2,
+        )
+        self.assertEqual(data["targets"][0]["titles"], ["检索", "另一个标题", "标题链接"])
+        self.assertEqual(len(data["targets"]), 1)
+        self.assertEqual(len(ET.parse(self.out / "draft.jmx").findall(".//HTTPSamplerProxy")), 1)
+        for title in ("无效链接", "二进制", "多重方法", "敏感正文", "隐藏控制符"):
+            self.assertIn(title, self.summary)
+        for file in self.out.iterdir():
+            if file.is_file():
+                self.assertNotIn(b"NEVER_OUTPUT", file.read_bytes())
+
+    def test_sensitive_keys_and_headers_are_never_echoed(self):
+        keys = ("cookie", "authorization", "X-Auth-Token", "session%49d", "credential", "passwd", "sid")
+        calls = [f"curl '{self.base}/info?{key}=PRIVATE_MARKER'" for key in keys]
+        calls += [
+            f"curl '{self.base}/info' -H 'X-Cookie: PRIVATE_MARKER'",
+            f"curl '{self.base}/info' -H 'Referer: {self.base}/?session_id=PRIVATE_MARKER'",
+            f"公开\ncurl '{self.base}/info?ctoken=PRIVATE_MARKER&safe=1'",
+        ]
+        data = self.submit("\n".join(calls), launcher="missing-jmeter.bat", code=2)
+        self.assertEqual([t["titles"] for t in data["targets"]], [["公开"]])
+        self.assertIn("/info?safe=1", (self.out / "draft.jmx").read_text(encoding="utf8"))
+        for file in self.out.iterdir():
+            if file.is_file():
+                self.assertNotIn(b"PRIVATE_MARKER", file.read_bytes())
+
+
+if __name__ == "__main__":
+    unittest.main()
