@@ -53,8 +53,10 @@ def reject_exposed(batch):
         return False
 
     for i, message in enumerate(batch.errors):
-        if exposed(message):
-            batch.errors[i] = "输入含身份材料，请脱敏后重新导入。"
+        row = re.match(r"第 [1-9][0-9]* 行：", message)
+        start = row.end() if row else 0
+        if exposed(message[start:]):
+            batch.errors[i] = message[:start] + "输入含身份材料，请脱敏后重新导入。"
     for target in list(batch.targets):
         parts = urlsplit(target.url)
         fields = [

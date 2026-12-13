@@ -299,7 +299,8 @@ def parse_requests(text, captured):
         line = re.sub(r"[\\^]\n", "", raw).strip()
         if not line or line.startswith(chr(96) * 3):
             continue
-        if line.startswith("|"):
+        table_row = line.startswith("|")
+        if table_row:
             cells = [x.strip().strip(chr(96)) for x in line.strip("|").split("|")]
             if all(re.fullmatch("[-: ]+", x) for x in cells) or cells[-1].lower() in ("curl", "请求", "链接"):
                 continue
@@ -346,7 +347,7 @@ def parse_requests(text, captured):
                 # Even tokenization can fail before we discover a session copied into the title.
                 errors.append(f"第 {number} 行：{message}")
             title = None
-        elif len(line) < 100 and not any(c in line for c in ("=", "://", " -", "@")):
+        elif not table_row and len(line) < 100 and not any(c in line for c in ("=", "://", " -", "@")):
             if title:
                 errors.append(f"第 {title_line} 行：需要完整 cURL")
             title_line = number

@@ -460,6 +460,46 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
                 self.assertEqual(denied["targets"], [])
                 self.assertFalse((self.out / "draft.jmx").exists())
 
+    def test_generated_diagnostic_row_is_safe_but_the_message_is_still_checked(self):
+        data = self.submit(
+            f"curl '{self.base}/read' -b 'sid=1' -F 'doc=@example.txt'\n"
+            f"curl '{self.base}/bad' -b 'sid=JSON' -H 'Content-Type: image/png' -d abc\n",
+            launcher="missing-jmeter.bat",
+            code=2,
+        )
+        self.assertEqual(
+            data["errors"],
+            [
+                "第 1 行：上传、二进制或未识别选项，需提供完整静态文本请求",
+                "第 2 行：输入含身份材料，请脱敏后重新导入。",
+            ],
+        )
+        self.assertIn(data["errors"][0], self.summary)
+        self.assertNotIn("JSON", self.console)
+        self.assertFalse((self.out / "draft.jmx").exists())
+
+    def test_incomplete_table_request_stays_on_its_own_row(self):
+        data = self.submit(
+            "| 查询 | curl.exe |\n"
+            f"curl '{self.base}/read'\n"
+            "| 标题 | 请求 |\n| --- | --- |\n"
+            f"| 有效表格 | curl '{self.base}/other' |\n"
+            f"| 别名 | [链接文字]({self.base}/other) |\n"
+            "待补标题\n下一项\n"
+            f"curl '{self.base}/last'\n",
+            *[s for n in ("T01", "T02", "T03") for s in ("--guest-target", n, "--rule", n + "=success")],
+            launcher="missing-jmeter.bat",
+            code=2,
+        )
+        self.assertIn("第 1 行：需要完整浏览器 cURL", data["errors"])
+        self.assertIn("第 7 行：需要完整 cURL", data["errors"])
+        self.assertNotIn("第 0 行", self.console)
+        self.assertEqual(
+            [t["titles"] for t in data["targets"]],
+            [["第 2 行"], ["有效表格", "别名", "链接文字"], ["下一项"]],
+        )
+        self.assertEqual(len(ET.parse(self.out / "draft.jmx").findall(".//HTTPSamplerProxy")), 3)
+
     def test_sensitive_keys_and_headers_are_never_echoed(self):
         keys = ("cookie", "authorization", "X-Auth-Token", "session%49d", "credential", "passwd", "sid")
         calls = [f"curl '{self.base}/info?{key}=PRIVATE_MARKER'" for key in keys]
