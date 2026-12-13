@@ -84,8 +84,20 @@ class Delivery(unittest.TestCase):
         accounts.write_bytes(b"cookie\nsid=PRIVATE_ROW_811\nsid=PRIVATE_ROW_822\n")
         out = cls.root / "指定目录"
         args = [
-            "--requests", source, "--out", out, "--guest-target", "T01", "--login-target", "T02",
-            "--accounts", accounts, "--rule", "T01=success", "--rule", "T02=success",
+            "--requests",
+            source,
+            "--out",
+            out,
+            "--guest-target",
+            "T01",
+            "--login-target",
+            "T02",
+            "--accounts",
+            accounts,
+            "--rule",
+            "T01=success",
+            "--rule",
+            "T02=success",
         ]
         cls.submit(*args)
         before = snapshot(out)
@@ -104,7 +116,8 @@ class Delivery(unittest.TestCase):
 
     def tearDown(self):
         self.assertCountEqual(
-            self.received, [("/front", None), ("/mine", "sid=PRIVATE_ROW_811"), ("/mine", "sid=PRIVATE_ROW_822")]
+            self.received,
+            [("/front", None), ("/mine", "sid=PRIVATE_ROW_811"), ("/mine", "sid=PRIVATE_ROW_822")],
         )
 
     def test_delivery_matches_the_executed_plan_and_original_titles(self):
@@ -113,18 +126,36 @@ class Delivery(unittest.TestCase):
             self.assertEqual(self.record[key], plan)
         self.assertTrue(self.record["handoff"])
         self.assertTrue(self.record["redacted"])
+        self.assertEqual(self.record["engine_starts"], 1)
         self.assertNotIn("整批未执行", self.output)
         self.assertNotIn("暂不可交接", self.output)
         for text in (
-            "可交接", "查看首页", "查询我的订单", "订单列表", "T01 · 访客 · 预期 1 次，实际 1 次",
-            "T02 · 账号 2 · 预期 1 次，实际 1 次", ".private/accounts.csv", "GUI", "-Jtarget=ALL",
-            "-Jaccounts=2", "plan.jmx", "result/full.jtl", "report/index.html", plan,
+            "可交接",
+            "查看首页",
+            "查询我的订单",
+            "订单列表",
+            "T01 · 访客 · 预期 1 次，实际 1 次",
+            "T02 · 账号 2 · 预期 1 次，实际 1 次",
+            ".private/accounts.csv",
+            "GUI",
+            "-Jtarget=ALL",
+            "-Jaccounts=2",
+            "plan.jmx",
+            "result/full.jtl",
+            "report/index.html",
+            plan,
         ):
             self.assertIn(text, self.summary)
         files = [self.out / f for f in ["plan.jmx", "result/full.jtl", "summary.md"]]
         files.extend(f for f in (self.out / "report").rglob("*") if f.is_file())
         for file in files:
-            for marker in (b"CAPTURED_", b"OLD_QUERY_", b"PRIVATE_ROW_", b"PRIVATE_BODY_", b"PRIVATE_REASON_"):
+            for marker in (
+                b"CAPTURED_",
+                b"OLD_QUERY_",
+                b"PRIVATE_ROW_",
+                b"PRIVATE_BODY_",
+                b"PRIVATE_REASON_",
+            ):
                 self.assertNotIn(marker, file.read_bytes(), file.name)
         before = snapshot(self.out)
         self.assertIn("可交接", self.submit("--verify", self.out))
@@ -142,7 +173,10 @@ class Delivery(unittest.TestCase):
         script = report / "content/js/dashboard.js"
         for path, value in [
             (report / "statistics.json", json.dumps(stats)),
-            (script, script.read_text(encoding="utf8").replace('"查看首页 [T01]", 1, 0', '"查看首页 [T01]", 1, 1')),
+            (
+                script,
+                script.read_text(encoding="utf8").replace('"查看首页 [T01]", 1, 0', '"查看首页 [T01]", 1, 1'),
+            ),
             (report / "index.html", "<html>broken</html>"),
             (report / "content/js/dashboard-commons.js", ""),
         ]:
@@ -156,8 +190,11 @@ class Delivery(unittest.TestCase):
 
     def test_verify_rejects_changed_material_and_cannot_approve_a_partial_run(self):
         paths = {
-            "plan.jmx": "JMX", "preflight.json": "预检", ".private/accounts.csv": "账号",
-            "summary.md": "摘要", "result/full.jtl": "JTL",
+            "plan.jmx": "JMX",
+            "preflight.json": "预检",
+            ".private/accounts.csv": "账号",
+            "summary.md": "摘要",
+            "result/full.jtl": "JTL",
         }
         for name, hint in paths.items():
             path = self.out / name
@@ -168,10 +205,18 @@ class Delivery(unittest.TestCase):
                 self.assertIn("暂不可交接", result)
                 self.assertIn(hint, result)
                 path.write_bytes(original)
+        log = self.out / "result/full.private.log"
+        original = log.read_bytes()
+        log.write_bytes(original + b"Running the test!\n")
+        self.assertIn("启动次数", self.submit("--verify", self.out, code=1))
+        log.write_bytes(original)
         path = self.out / "result/execution.json"
         cases: list[dict[str, object]] = [
-            {"samples": []}, {"selection": "T01"}, {"exit_code": 130},
-            {"expected": [["T01", "guest"]]}, {"accounts_unchanged": False},
+            {"samples": []},
+            {"selection": "T01"},
+            {"exit_code": 130},
+            {"expected": [["T01", "guest"]]},
+            {"accounts_unchanged": False},
         ]
         for changes in cases:
             with self.subTest(changes=changes):
@@ -218,8 +263,16 @@ class Delivery(unittest.TestCase):
         source = self.root / "tainted.md"
         source.write_text(f"核对隐私\ncurl '{self.base}/tainted'\n", encoding="utf8")
         args = [
-            "--requests", source, "--out", trial, "--login-target", "T01",
-            "--accounts", self.root / "accounts.csv", "--rule", "T01=success",
+            "--requests",
+            source,
+            "--out",
+            trial,
+            "--login-target",
+            "T01",
+            "--accounts",
+            self.root / "accounts.csv",
+            "--rule",
+            "T01=success",
         ]
         self.submit(*args)
         scope = read(trial / "preflight.json")["scope_sha256"]
@@ -249,9 +302,23 @@ class SharingBoundary(unittest.TestCase):
                     source.write_text(request + "\n", encoding="utf8")
                     out = folder / f"trial-{i}"
                     command: list[str | Path] = [
-                        sys.executable, "-B", "-X", "utf8", WRITER, "--requests", source, "--out", out,
-                        "--login-target", "T01", "--rule", "T01=success", "--accounts", accounts,
-                        "--jmeter", "missing-jmeter.bat",
+                        sys.executable,
+                        "-B",
+                        "-X",
+                        "utf8",
+                        WRITER,
+                        "--requests",
+                        source,
+                        "--out",
+                        out,
+                        "--login-target",
+                        "T01",
+                        "--rule",
+                        "T01=success",
+                        "--accounts",
+                        accounts,
+                        "--jmeter",
+                        "missing-jmeter.bat",
                     ]
                     run = subprocess.run(command, cwd=folder, capture_output=True, timeout=20)
                     self.assertEqual(run.returncode, 2)
@@ -263,10 +330,17 @@ class SharingBoundary(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             source, users = folder / "batch.md", folder / "synthetic.json"
-            users.write_text(json.dumps({"users": [
-                {"username":"synthetic_test_a","password":"FX2ab"},
-                {"username":"synthetic_test_b","password":"FX3ab"},
-            ]}), encoding="utf8")
+            users.write_text(
+                json.dumps(
+                    {
+                        "users": [
+                            {"username": "synthetic_test_a", "password": "FX2ab"},
+                            {"username": "synthetic_test_b", "password": "FX3ab"},
+                        ]
+                    }
+                ),
+                encoding="utf8",
+            )
             source.write_text(
                 "带有 FX2ab 的标题\ncurl 'http://127.0.0.1:18467/api/quotes?ctoken=Z24q'\n"
                 "评分 Z24q\ncurl 'http://127.0.0.1:18467/api/ratings'\n",
@@ -274,9 +348,25 @@ class SharingBoundary(unittest.TestCase):
             )
             out = folder / "safe"
             result = subprocess.run(
-                [sys.executable, "-B", "-X", "utf8", WRITER, "--requests", source, "--out", out,
-                 "--quickpizza", "--quickpizza-test-users", users, "--jmeter", "missing-jmeter.bat"],
-                cwd=folder, capture_output=True, timeout=20,
+                [
+                    sys.executable,
+                    "-B",
+                    "-X",
+                    "utf8",
+                    WRITER,
+                    "--requests",
+                    source,
+                    "--out",
+                    out,
+                    "--quickpizza",
+                    "--quickpizza-test-users",
+                    users,
+                    "--jmeter",
+                    "missing-jmeter.bat",
+                ],
+                cwd=folder,
+                capture_output=True,
+                timeout=20,
             )
             self.assertEqual(result.returncode, 2)
             for marker in (b"FX2ab", b"Z24q"):

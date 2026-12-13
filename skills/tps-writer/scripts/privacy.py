@@ -45,8 +45,7 @@ def reject_exposed(batch):
 def clean_material(out, report, summary, values):
     # Input fields are checked above even for short login names and query values. Short substrings
     # cannot identify secrets in vendor assets, timestamps and metrics (e.g. 1 or admin).
-    markers = {encoded.encode() for v in values if len(v) >= 6
-               for encoded in (v, escape(v), quote_plus(v))}
+    markers = {encoded.encode() for v in values if len(v) >= 6 for encoded in (v, escape(v), quote_plus(v))}
     if any(marker in summary.encode() for marker in markers):
         return False
     if markers:

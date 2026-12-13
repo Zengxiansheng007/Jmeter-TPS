@@ -37,28 +37,54 @@ def accounts_match(out, record, scope):
     return digest([rows.get("accounts", []), rows.get("ctokens", [])]) == scope["accounts_sha256"]
 
 
+def engine_starts(out):
+    log = out / "result/full.private.log"
+    return log.read_bytes().count(b"Running the test!") if log.is_file() else 0
+
+
 def evidence_issues(out, record):
     preflight = out / "preflight.json"
     if sha256(preflight) != record["preflight_sha256"]:
         return ["预检记录已变化，请核对授权范围并另开一轮整批复验。"]
     scope = json.loads(preflight.read_bytes())
     authorized = {k: v for k, v in scope.items() if k not in ("scope_sha256", "authorized", "errors")}
-    if (scope["authorized"] is not True or scope["errors"] != [] or digest(authorized) != scope["scope_sha256"]
-            or scope["expected"] != list(map(list, record["expected"]))):
+    if (
+        scope["authorized"] is not True
+        or scope["errors"] != []
+        or digest(authorized) != scope["scope_sha256"]
+        or scope["expected"] != list(map(list, record["expected"]))
+    ):
         return ["预检授权或预期组合不符，请重新确认并整批复验。"]
     errors = []
-    if (record["selection"] != "ALL" or record["passed"] is not True or record["exit_code"] != 0
-            or not record["started_at"] < record["ended_at"]):
+    if record["engine_starts"] != 1 or engine_starts(out) != 1:
+        errors.append("JMeter 启动次数无法核实为一次，请核对本机引擎日志，恢复原始证据或整批复验。")
+    threads = max(1, len({user for _, user in scope["expected"] if user != "guest"}))
+    if (
+        record["threads"] != threads
+        or record["selection"] != "ALL"
+        or record["passed"] is not True
+        or record["exit_code"] != 0
+        or not record["started_at"] < record["ended_at"]
+    ):
         errors.append("整批核对未通过，请核对授权和逐项差异，修复后另开一轮整批复验。")
-    if not (sha256(out / "plan.jmx") == record["sha256_before"] == record["sha256_after"]
-            == record["sha256_delivery"] and record["sha256_delivery"]):
+    if not (
+        sha256(out / "plan.jmx")
+        == record["sha256_before"]
+        == record["sha256_after"]
+        == record["sha256_delivery"]
+        and record["sha256_delivery"]
+    ):
         errors.append("JMX 版本变化，旧记录只证明原版本，请用新版本整批复验。")
     if not accounts_match(out, record, scope):
         errors.append("账号材料或身份绑定不符，请核对准备记录与账号行，重新确认后整批复验。")
     jtl = out / "result/full.jtl"
     check = reconcile(scope["expected"], jtl)
-    if (not check["passed"] or not record["jtl_sha256"] or sha256(jtl) != record["jtl_sha256"]
-            or any(check[k] != record[k] for k in check if k != "passed")):
+    if (
+        not check["passed"]
+        or not record["jtl_sha256"]
+        or sha256(jtl) != record["jtl_sha256"]
+        or any(check[k] != record[k] for k in check if k != "passed")
+    ):
         errors.append("JTL 缺失、变化或业务样本未通过。请核对原始证据，修复后另开一轮整批复验。")
         for key, reason in (("missing", "缺失"), ("duplicate", "重复"), ("unexpected", "意外")):
             for target, user in check[key]:
@@ -68,12 +94,15 @@ def evidence_issues(out, record):
         targets = {item["id"]: item for item in scope["targets"]}
         for sample in check["samples"]:
             item = targets[sample["target"]]
-            if (sample["account_no"] != sample["intended_account_no"]
-                    or sample["label"] != f"{item['titles'][0]} [{item['id']}]"
-                    or sample["wire_method"] != item["method"]
-                    or sample["wire_ctoken"] != str(item["ctoken"]).lower()
-                    or sample["timeout_state"] or sample["failureMessage"]
-                    or (item["rule"] in ("quotes", "ratings") and sample["responseCode"] != "200")):
+            if (
+                sample["account_no"] != sample["intended_account_no"]
+                or sample["label"] != f"{item['titles'][0]} [{item['id']}]"
+                or sample["wire_method"] != item["method"]
+                or sample["wire_ctoken"] != str(item["ctoken"]).lower()
+                or sample["timeout_state"]
+                or sample["failureMessage"]
+                or (item["rule"] in ("quotes", "ratings") and sample["responseCode"] != "200")
+            ):
                 errors.append("JTL 标签、身份或请求特征与预检不符，请核对原始材料并整批复验。")
                 break
     return errors
@@ -84,15 +113,18 @@ def source_issues(out, record, initial=False):
         errors = evidence_issues(out, record)
         if not initial and record["redacted"] is not True:
             errors.append(REDACTION)
-        if not initial and (not record["summary_sha256"]
-                            or sha256(out / "summary.md") != record["summary_sha256"]):
+        if not initial and (
+            not record["summary_sha256"] or sha256(out / "summary.md") != record["summary_sha256"]
+        ):
             errors.append("摘要已变化，请恢复同轮原始材料。")
         return errors
     except INVALID:
         return [DAMAGED]
 
 
-def issues(out, record):
+def audit_initial(out, record):
+    record["engine_starts"] = engine_starts(out)
+    record["sha256_delivery"] = sha256(out / "plan.jmx")
     errors = source_issues(out, record, initial=True)
     record["report_sha256"] = checked_hash(out / "report", out / "result/full.jtl")
     if not errors and not record["report_sha256"]:
@@ -119,15 +151,26 @@ def rebuild(out, jmeter, record):
         jtl = out / "result/full.jtl"
         with (destination / "console.private.log").open("xb") as stream:
             subprocess.run(
-                launcher + ["-g", str(jtl), "-o", "report", "-j", "report.private.log",
-                            "-Jjmeter.save.saveservice.default_delimiter=,"],
-                cwd=destination, stdout=stream, stderr=subprocess.STDOUT, timeout=120, check=True,
+                launcher
+                + [
+                    "-g",
+                    str(jtl),
+                    "-o",
+                    "report",
+                    "-j",
+                    "report.private.log",
+                    "-Jjmeter.save.saveservice.default_delimiter=,",
+                ],
+                cwd=destination,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+                timeout=120,
+                check=True,
             )
         fingerprint = checked_hash(destination / "report", jtl)
         if not fingerprint:
             return [REPORT]
-        if (record != json.loads((out / "result/execution.json").read_bytes())
-                or source_issues(out, record)):
+        if record != json.loads((out / "result/execution.json").read_bytes()) or source_issues(out, record):
             return [DAMAGED]
         summary = rebuilt_summary(out, fingerprint)
         values = set()

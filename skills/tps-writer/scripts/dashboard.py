@@ -9,10 +9,17 @@ import re
 
 def table_rows(report):
     index = (report / "index.html").read_text(encoding="utf8")
-    if not all(marker in index for marker in (
-        "Apache JMeter Dashboard", '"full.jtl"', 'id="statisticsTable"',
-        'src="content/js/dashboard.js"', 'src="content/js/dashboard-commons.js"', "</html>",
-    )):
+    if not all(
+        marker in index
+        for marker in (
+            "Apache JMeter Dashboard",
+            '"full.jtl"',
+            'id="statisticsTable"',
+            'src="content/js/dashboard.js"',
+            'src="content/js/dashboard-commons.js"',
+            "</html>",
+        )
+    ):
         raise ValueError
     for resource in re.findall(r'(?:href|src)="([^"#]+)"', index):
         if "://" not in resource and not (report / resource).stat().st_size:
