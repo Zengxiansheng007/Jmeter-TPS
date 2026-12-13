@@ -1,0 +1,1 @@
+{"preflight_requests": 0, "pilot": [["/api?a=2&a=1", "wire", "{\"值\":\"中文\"}"], ["/api?a=2&a=1", "form", "a=%E4%B8%AD&a=2"], ["/api?a=2&a=1", "text", "原文\r\n第二行"]], "full": [["/api?a=2&a=1", "wire", "{\"值\":\"中文\"}"], ["/api?a=2&a=1", "form", "a=%E4%B8%AD&a=2"], ["/api?a=2&a=1", "text", "原文\r\n第二行"]], "titles": ["标题甲", "标题乙"]}

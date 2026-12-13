@@ -1,0 +1,7 @@
+timeStamp,elapsed,label,responseCode,threadName,dataType,success,bytes,sentBytes,grpThreads,allThreads,Latency,IdleTime,Connect,"account_no","trial_phase","body_kind","success_value","login_hint","known_fields","service_code","message_kind","code_kind","redirect_codes","timeout_state"
+1795288777833,44,T01,200,账号 1-2,,true,108,151,3,3,39,0,32,2,full,json-object,true,false,success,,,other,,
+1795288777833,44,T01,200,账号 1-1,,true,108,151,3,3,39,0,32,1,full,json-object,true,false,success,,,other,,
+1795288777833,635,T01,200,账号 1-3,,true,108,151,3,3,635,0,32,3,full,json-object,true,false,success,,,other,,
+1795288778472,194,T02,200,账号 1-1,,true,221,301,3,3,3,0,0,1,full,json-object,true,false,success,,,other,302,
+1795288778472,196,T02,200,账号 1-3,,true,221,301,3,3,2,0,0,3,full,json-object,true,false,success,,,other,302,
+1795288778472,193,T02,200,账号 1-2,,true,221,301,3,3,4,0,0,2,full,json-object,true,false,success,,,other,302,

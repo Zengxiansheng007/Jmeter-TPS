@@ -1,0 +1,2 @@
+timeStamp,elapsed,label,responseCode,threadName,dataType,success,bytes,sentBytes,grpThreads,allThreads,Latency,IdleTime,Connect,"account_no","trial_phase","body_kind","success_value","login_hint","known_fields","service_code","message_kind","code_kind","redirect_codes","timeout_state"
+1795288768749,43,T01,200,账号 1-1,text,false,156,258,1,1,37,0,30,1,pilot,json-object,string,false,success,,,other,,

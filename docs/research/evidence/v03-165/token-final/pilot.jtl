@@ -1,0 +1,2 @@
+timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes,grpThreads,allThreads,Latency,IdleTime,Connect,"capture_diff","wire_method","wire_ctoken","wire_cookie","account_no","trial_phase","body_kind","success_value","login_hint","known_fields","service_code","message_kind","code_kind","redirect_codes","timeout_state"
+1795337737846,118,Token [T01],200,HTTP 200,接口试跑 1-1,,true,,108,151,1,1,109,0,97,null,GET,true,true,1,pilot,json-object,true,false,success,,,other,,

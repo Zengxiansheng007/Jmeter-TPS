@@ -1,0 +1,82 @@
+[
+  {
+    "case": "boolean",
+    "status": "200",
+    "passed": true,
+    "requests": 2,
+    "wire_matches": true,
+    "elapsed_ms": "52",
+    "account": "1",
+    "login_hint": "false"
+  },
+  {
+    "case": "false",
+    "status": "200",
+    "passed": false,
+    "requests": 1,
+    "wire_matches": true,
+    "elapsed_ms": "50",
+    "account": "1",
+    "login_hint": "false"
+  },
+  {
+    "case": "string",
+    "status": "200",
+    "passed": false,
+    "requests": 1,
+    "wire_matches": true,
+    "elapsed_ms": "43",
+    "account": "1",
+    "login_hint": "false"
+  },
+  {
+    "case": "missing",
+    "status": "200",
+    "passed": false,
+    "requests": 1,
+    "wire_matches": true,
+    "elapsed_ms": "57",
+    "account": "1",
+    "login_hint": "false"
+  },
+  {
+    "case": "markup",
+    "status": "200",
+    "passed": false,
+    "requests": 1,
+    "wire_matches": true,
+    "elapsed_ms": "36",
+    "account": "1",
+    "login_hint": "false"
+  },
+  {
+    "case": "status",
+    "status": "503",
+    "passed": false,
+    "requests": 1,
+    "wire_matches": true,
+    "elapsed_ms": "48",
+    "account": "1",
+    "login_hint": "false"
+  },
+  {
+    "case": "escaped-expiry",
+    "status": "200",
+    "passed": false,
+    "requests": 1,
+    "wire_matches": true,
+    "elapsed_ms": "36",
+    "account": "1",
+    "login_hint": "true"
+  },
+  {
+    "case": "expiry",
+    "status": "200",
+    "passed": false,
+    "requests": 1,
+    "wire_matches": true,
+    "elapsed_ms": "46",
+    "account": "1",
+    "login_hint": "true"
+  }
+]

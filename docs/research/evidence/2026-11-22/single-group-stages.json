@@ -1,0 +1,617 @@
+{
+  "scope": "Three synthetic accounts, three synthetic GET routes; one local JMeter process per plan.",
+  "local_settings": {
+    "bind": "127.0.0.1",
+    "port_selection": "OS-assigned ephemeral",
+    "hc4_retrycount": 0,
+    "hc4_request_sent_retry_enabled": false,
+    "jmeter_udp_shutdown_listener": false,
+    "system_proxy_enabled": false,
+    "proxy_environment_removed_from_child": true,
+    "jtl_timestamp_start": true
+  },
+  "measurement": {
+    "server": "time.monotonic_ns offsets: handler entry and response ready before writing HTTP headers/body.",
+    "jtl": "Start epoch ms; end is start plus elapsed ms. Boundary gap is earliest next start minus latest prior end.",
+    "scope": "One load engine, all three CSV rows present, one controlled false response, no failing threads or network faults."
+  },
+  "synthetic_fail_response": {
+    "stage": "glass-kite",
+    "account": "Reed",
+    "code": 200,
+    "body": {
+      "success": false
+    }
+  },
+  "delays_ms": [
+    {
+      "stage": "paper-lantern",
+      "account": "Sable",
+      "delay_ms": 1800
+    },
+    {
+      "stage": "glass-kite",
+      "account": "Opal",
+      "delay_ms": 1600
+    }
+  ],
+  "runs": {
+    "sync": {
+      "jmeter_version_from_log": "5.6.3",
+      "exit_code": 0,
+      "base_url": "http://127.0.0.1:3756",
+      "plan": {
+        "thread_groups": 1,
+        "threads": 3,
+        "ramp_seconds": 0,
+        "loops": 1,
+        "sample_error_action": "continue",
+        "request_hosts": [
+          "127.0.0.1"
+        ],
+        "samplers": [
+          "paper-lantern",
+          "glass-kite",
+          "amber-pond"
+        ],
+        "timer_count": 2,
+        "timers_by_sampler": {
+          "paper-lantern": [],
+          "glass-kite": [
+            {
+              "group_size": 3,
+              "timeout_ms": 0
+            }
+          ],
+          "amber-pond": [
+            {
+              "group_size": 3,
+              "timeout_ms": 0
+            }
+          ]
+        }
+      },
+      "http_requests": 9,
+      "jtl_samples": 9,
+      "jtl_pass": 8,
+      "jtl_fail": 1,
+      "distinct_cookie_identities_seen": 3,
+      "stage_request_counts": {
+        "paper-lantern": 3,
+        "glass-kite": 3,
+        "amber-pond": 3
+      },
+      "account_request_counts": {
+        "Reed": 3,
+        "Opal": 3,
+        "Sable": 3
+      },
+      "thread_by_alias": {
+        "Opal": [
+          "Synthetic accounts 1-3"
+        ],
+        "Reed": [
+          "Synthetic accounts 1-2"
+        ],
+        "Sable": [
+          "Synthetic accounts 1-1"
+        ]
+      },
+      "boundaries": [
+        {
+          "from": "paper-lantern",
+          "to": "glass-kite",
+          "previous_last_ready_ns": 3427623200,
+          "next_first_start_ns": 3434041900,
+          "server_gap_ms": 6.419,
+          "previous_last_jtl_end_ms": 1795281178119,
+          "next_first_jtl_start_ms": 1795281178121,
+          "jtl_gap_ms": 2
+        },
+        {
+          "from": "glass-kite",
+          "to": "amber-pond",
+          "previous_last_ready_ns": 5035604200,
+          "next_first_start_ns": 5039495400,
+          "server_gap_ms": 3.891,
+          "previous_last_jtl_end_ms": 1795281179726,
+          "next_first_jtl_start_ms": 1795281179727,
+          "jtl_gap_ms": 1
+        }
+      ],
+      "checks": {
+        "cli_exited_zero": true,
+        "actual_jmeter_5_6_3": true,
+        "one_group_three_threads_one_loop_continue": true,
+        "three_samplers_only_at_ipv4_loopback": true,
+        "timer_count_and_scopes_exact": true,
+        "no_unknown_routes": true,
+        "all_clients_ipv4_loopback": true,
+        "nine_service_requests_and_nine_jtl_rows": true,
+        "all_nine_pairs_exactly_once_on_both_sides": true,
+        "every_alias_matches_independent_cookie_identity": true,
+        "three_distinct_stable_jmeter_threads": true,
+        "per_account_order": true,
+        "all_http_200": true,
+        "only_injected_boolean_false_failed": true,
+        "failing_thread_completed_stage_three_successfully": true,
+        "both_stage_boundaries_nonoverlapping": true
+      },
+      "passed": true,
+      "files": {
+        "jtl": "single-group-sync.jtl"
+      },
+      "server_events_sorted_by_start": [
+        {
+          "stage": "paper-lantern",
+          "claimed_alias": "Reed",
+          "cookie_identity": "Reed",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 1626597400,
+          "ready_ns": 1626641300,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "paper-lantern",
+          "claimed_alias": "Opal",
+          "cookie_identity": "Opal",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 1626879000,
+          "ready_ns": 1626899500,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "paper-lantern",
+          "claimed_alias": "Sable",
+          "cookie_identity": "Sable",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 1627340300,
+          "ready_ns": 3427623200,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "glass-kite",
+          "claimed_alias": "Reed",
+          "cookie_identity": "Reed",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 3434041900,
+          "ready_ns": 3434087900,
+          "http": 200,
+          "json_success": false
+        },
+        {
+          "stage": "glass-kite",
+          "claimed_alias": "Opal",
+          "cookie_identity": "Opal",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 3434914900,
+          "ready_ns": 5035604200,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "glass-kite",
+          "claimed_alias": "Sable",
+          "cookie_identity": "Sable",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 3435661800,
+          "ready_ns": 3435689700,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "amber-pond",
+          "claimed_alias": "Sable",
+          "cookie_identity": "Sable",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 5039495400,
+          "ready_ns": 5039518600,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "amber-pond",
+          "claimed_alias": "Reed",
+          "cookie_identity": "Reed",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 5041587600,
+          "ready_ns": 5041624100,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "amber-pond",
+          "claimed_alias": "Opal",
+          "cookie_identity": "Opal",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 5043025800,
+          "ready_ns": 5043047700,
+          "http": 200,
+          "json_success": true
+        }
+      ],
+      "jtl_rows_in_file_order": [
+        {
+          "alias": "Opal",
+          "stage": "paper-lantern",
+          "thread": "Synthetic accounts 1-3",
+          "start_ms": 1795281176285,
+          "elapsed_ms": 36,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Reed",
+          "stage": "paper-lantern",
+          "thread": "Synthetic accounts 1-2",
+          "start_ms": 1795281176285,
+          "elapsed_ms": 36,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Sable",
+          "stage": "paper-lantern",
+          "thread": "Synthetic accounts 1-1",
+          "start_ms": 1795281176285,
+          "elapsed_ms": 1834,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Reed",
+          "stage": "glass-kite",
+          "thread": "Synthetic accounts 1-2",
+          "start_ms": 1795281178121,
+          "elapsed_ms": 3,
+          "http": "200",
+          "success": false,
+          "failure_message": "Value expected to be equal to true"
+        },
+        {
+          "alias": "Sable",
+          "stage": "glass-kite",
+          "thread": "Synthetic accounts 1-1",
+          "start_ms": 1795281178121,
+          "elapsed_ms": 5,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Opal",
+          "stage": "glass-kite",
+          "thread": "Synthetic accounts 1-3",
+          "start_ms": 1795281178122,
+          "elapsed_ms": 1604,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Sable",
+          "stage": "amber-pond",
+          "thread": "Synthetic accounts 1-1",
+          "start_ms": 1795281179727,
+          "elapsed_ms": 3,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Reed",
+          "stage": "amber-pond",
+          "thread": "Synthetic accounts 1-2",
+          "start_ms": 1795281179727,
+          "elapsed_ms": 5,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Opal",
+          "stage": "amber-pond",
+          "thread": "Synthetic accounts 1-3",
+          "start_ms": 1795281179727,
+          "elapsed_ms": 6,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        }
+      ]
+    },
+    "no-sync": {
+      "jmeter_version_from_log": "5.6.3",
+      "exit_code": 0,
+      "base_url": "http://127.0.0.1:3756",
+      "plan": {
+        "thread_groups": 1,
+        "threads": 3,
+        "ramp_seconds": 0,
+        "loops": 1,
+        "sample_error_action": "continue",
+        "request_hosts": [
+          "127.0.0.1"
+        ],
+        "samplers": [
+          "paper-lantern",
+          "glass-kite",
+          "amber-pond"
+        ],
+        "timer_count": 0,
+        "timers_by_sampler": {
+          "paper-lantern": [],
+          "glass-kite": [],
+          "amber-pond": []
+        }
+      },
+      "http_requests": 9,
+      "jtl_samples": 9,
+      "jtl_pass": 8,
+      "jtl_fail": 1,
+      "distinct_cookie_identities_seen": 3,
+      "stage_request_counts": {
+        "paper-lantern": 3,
+        "glass-kite": 3,
+        "amber-pond": 3
+      },
+      "account_request_counts": {
+        "Reed": 3,
+        "Opal": 3,
+        "Sable": 3
+      },
+      "thread_by_alias": {
+        "Opal": [
+          "Synthetic accounts 1-3"
+        ],
+        "Reed": [
+          "Synthetic accounts 1-1"
+        ],
+        "Sable": [
+          "Synthetic accounts 1-2"
+        ]
+      },
+      "boundaries": [
+        {
+          "from": "paper-lantern",
+          "to": "glass-kite",
+          "previous_last_ready_ns": 3204604300,
+          "next_first_start_ns": 1487953900,
+          "server_gap_ms": -1716.65,
+          "previous_last_jtl_end_ms": 1795281184045,
+          "next_first_jtl_start_ms": 1795281182323,
+          "jtl_gap_ms": -1722
+        },
+        {
+          "from": "glass-kite",
+          "to": "amber-pond",
+          "previous_last_ready_ns": 3207752100,
+          "next_first_start_ns": 1492965800,
+          "server_gap_ms": -1714.786,
+          "previous_last_jtl_end_ms": 1795281184047,
+          "next_first_jtl_start_ms": 1795281182330,
+          "jtl_gap_ms": -1717
+        }
+      ],
+      "checks": {
+        "cli_exited_zero": true,
+        "actual_jmeter_5_6_3": true,
+        "one_group_three_threads_one_loop_continue": true,
+        "three_samplers_only_at_ipv4_loopback": true,
+        "timer_count_and_scopes_exact": true,
+        "no_unknown_routes": true,
+        "all_clients_ipv4_loopback": true,
+        "nine_service_requests_and_nine_jtl_rows": true,
+        "all_nine_pairs_exactly_once_on_both_sides": true,
+        "every_alias_matches_independent_cookie_identity": true,
+        "three_distinct_stable_jmeter_threads": true,
+        "per_account_order": true,
+        "all_http_200": true,
+        "only_injected_boolean_false_failed": true,
+        "failing_thread_completed_stage_three_successfully": true,
+        "both_stage_boundaries_overlap": true
+      },
+      "passed": true,
+      "files": {
+        "jtl": "single-group-no-sync.jtl"
+      },
+      "server_events_sorted_by_start": [
+        {
+          "stage": "paper-lantern",
+          "claimed_alias": "Reed",
+          "cookie_identity": "Reed",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 1403714800,
+          "ready_ns": 1403731700,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "paper-lantern",
+          "claimed_alias": "Opal",
+          "cookie_identity": "Opal",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 1403892300,
+          "ready_ns": 1403904900,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "paper-lantern",
+          "claimed_alias": "Sable",
+          "cookie_identity": "Sable",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 1404025100,
+          "ready_ns": 3204604300,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "glass-kite",
+          "claimed_alias": "Reed",
+          "cookie_identity": "Reed",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 1487953900,
+          "ready_ns": 1487982000,
+          "http": 200,
+          "json_success": false
+        },
+        {
+          "stage": "glass-kite",
+          "claimed_alias": "Opal",
+          "cookie_identity": "Opal",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 1491116300,
+          "ready_ns": 3092635000,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "amber-pond",
+          "claimed_alias": "Reed",
+          "cookie_identity": "Reed",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 1492965800,
+          "ready_ns": 1493008700,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "amber-pond",
+          "claimed_alias": "Opal",
+          "cookie_identity": "Opal",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 3095250100,
+          "ready_ns": 3095264900,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "glass-kite",
+          "claimed_alias": "Sable",
+          "cookie_identity": "Sable",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 3207735400,
+          "ready_ns": 3207752100,
+          "http": 200,
+          "json_success": true
+        },
+        {
+          "stage": "amber-pond",
+          "claimed_alias": "Sable",
+          "cookie_identity": "Sable",
+          "peer_is_ipv4_loopback": true,
+          "start_ns": 3209613700,
+          "ready_ns": 3209626900,
+          "http": 200,
+          "json_success": true
+        }
+      ],
+      "jtl_rows_in_file_order": [
+        {
+          "alias": "Opal",
+          "stage": "paper-lantern",
+          "thread": "Synthetic accounts 1-3",
+          "start_ms": 1795281182222,
+          "elapsed_ms": 24,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Reed",
+          "stage": "paper-lantern",
+          "thread": "Synthetic accounts 1-1",
+          "start_ms": 1795281182222,
+          "elapsed_ms": 24,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Reed",
+          "stage": "glass-kite",
+          "thread": "Synthetic accounts 1-1",
+          "start_ms": 1795281182323,
+          "elapsed_ms": 5,
+          "http": "200",
+          "success": false,
+          "failure_message": "Value expected to be equal to true"
+        },
+        {
+          "alias": "Reed",
+          "stage": "amber-pond",
+          "thread": "Synthetic accounts 1-1",
+          "start_ms": 1795281182330,
+          "elapsed_ms": 3,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Opal",
+          "stage": "glass-kite",
+          "thread": "Synthetic accounts 1-3",
+          "start_ms": 1795281182328,
+          "elapsed_ms": 1604,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Opal",
+          "stage": "amber-pond",
+          "thread": "Synthetic accounts 1-3",
+          "start_ms": 1795281183933,
+          "elapsed_ms": 2,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Sable",
+          "stage": "paper-lantern",
+          "thread": "Synthetic accounts 1-2",
+          "start_ms": 1795281182222,
+          "elapsed_ms": 1823,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Sable",
+          "stage": "glass-kite",
+          "thread": "Synthetic accounts 1-2",
+          "start_ms": 1795281184046,
+          "elapsed_ms": 1,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        },
+        {
+          "alias": "Sable",
+          "stage": "amber-pond",
+          "thread": "Synthetic accounts 1-2",
+          "start_ms": 1795281184048,
+          "elapsed_ms": 1,
+          "http": "200",
+          "success": true,
+          "failure_message": ""
+        }
+      ]
+    }
+  },
+  "passed": true,
+  "totals": {
+    "http_requests": 18,
+    "jtl_samples": 18,
+    "jtl_pass": 16,
+    "jtl_fail": 2
+  }
+}

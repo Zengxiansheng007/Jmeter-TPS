@@ -1,0 +1,61 @@
+{
+  "coverage_exit": 0,
+  "assertion_control_exit": 0,
+  "groups": 2,
+  "accounts_per_group": 3,
+  "loops": 1,
+  "samples": 6,
+  "identified_pairs": [
+    [
+      "balance",
+      "A"
+    ],
+    [
+      "balance",
+      "B"
+    ],
+    [
+      "balance",
+      "C"
+    ],
+    [
+      "orders",
+      "A"
+    ],
+    [
+      "orders",
+      "B"
+    ],
+    [
+      "orders",
+      "C"
+    ]
+  ],
+  "ordered_groups": true,
+  "controls": {
+    "boolean-true": [
+      200,
+      true
+    ],
+    "boolean-false": [
+      200,
+      false
+    ],
+    "string-true": [
+      200,
+      false
+    ],
+    "missing": [
+      200,
+      false
+    ],
+    "html": [
+      200,
+      false
+    ],
+    "redirect": [
+      302,
+      false
+    ]
+  }
+}

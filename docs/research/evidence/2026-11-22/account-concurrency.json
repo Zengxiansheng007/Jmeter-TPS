@@ -1,0 +1,39 @@
+{
+  "targets": [
+    "orders",
+    "balance"
+  ],
+  "observed_peak_in_flight": {
+    "orders": 3,
+    "balance": 3
+  },
+  "samples": 6,
+  "alias_cookie_pairs_correct": true,
+  "jmeter_exit": 0,
+  "observed_pairs": [
+    [
+      "balance",
+      "A"
+    ],
+    [
+      "balance",
+      "B"
+    ],
+    [
+      "balance",
+      "C"
+    ],
+    [
+      "orders",
+      "A"
+    ],
+    [
+      "orders",
+      "B"
+    ],
+    [
+      "orders",
+      "C"
+    ]
+  ]
+}

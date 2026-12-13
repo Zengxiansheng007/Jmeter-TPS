@@ -1,0 +1,7 @@
+timeStamp,elapsed,label,responseCode,threadName,dataType,success,bytes,sentBytes,grpThreads,allThreads,Latency,IdleTime,Connect,"account_no","trial_phase","body_kind","success_value","login_hint","known_fields","service_code","message_kind","code_kind","redirect_codes","timeout_state"
+1795288787418,35,T01,200,账号 1-1,,true,108,151,3,3,31,0,25,1,full,json-object,true,false,success,,,other,,
+1795288787418,35,T01,200,账号 1-2,,false,109,151,3,3,31,0,25,2,full,json-object,false,false,success,,,other,,
+1795288787418,15034,T01,Non HTTP response code: java.net.SocketTimeoutException,账号 1-3,text,false,2711,0,3,3,0,0,25,3,full,other,absent,false,,,,other,,server-outcome-unknown
+1795288802456,93,T02,200,账号 1-1,,true,221,301,3,3,2,0,1,1,full,json-object,true,false,success,,,other,302,
+1795288802456,93,T02,200,账号 1-2,,true,221,301,3,3,2,0,1,2,full,json-object,true,false,success,,,other,302,
+1795288802456,94,T02,200,账号 1-3,,true,221,301,3,3,2,0,1,3,full,json-object,true,false,success,,,other,302,

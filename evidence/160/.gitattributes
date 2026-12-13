@@ -1,0 +1,2 @@
+# Keep the exact tested plan bytes and SHA-256 on Windows checkouts.
+*/plan.jmx -text

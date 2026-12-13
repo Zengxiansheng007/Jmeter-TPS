@@ -1,0 +1,30 @@
+{
+  "scope": "synthetic HTTP on loopback; observer has no authentication rules",
+  "client": "curl 8.23.0 (Windows) libcurl/8.23.0 Schannel zlib/1.3.2 WinIDN WinLDAP",
+  "requests": [
+    {
+      "method": "POST",
+      "path_is_fixture": true,
+      "query_field_names": [
+        "variant"
+      ],
+      "cookie_field_names": [
+        "fixture",
+        "variant"
+      ],
+      "content_type": "application/json",
+      "raw_body_correct": true
+    },
+    {
+      "method": "POST",
+      "path_is_fixture": true,
+      "query_field_names": [],
+      "cookie_field_names": [
+        "fixture",
+        "variant"
+      ],
+      "content_type": "application/json",
+      "raw_body_correct": true
+    }
+  ]
+}

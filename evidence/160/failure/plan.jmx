@@ -1,0 +1,294 @@
+<?xml version='1.0' encoding='utf-8'?>
+<jmeterTestPlan version="1.2" properties="5.0" jmeter="5.6.3">
+  <hashTree>
+    <TestPlan guiclass="TestPlanGui" testclass="TestPlan" testname="接口试运行" enabled="true">
+      <stringProp name="TestPlan.comments" />
+      <elementProp name="TestPlan.user_defined_variables" elementType="Arguments" guiclass="ArgumentsPanel" testclass="Arguments" testname="Variables" enabled="true">
+        <collectionProp name="Arguments.arguments" />
+      </elementProp>
+    </TestPlan>
+    <hashTree>
+      <ThreadGroup guiclass="ThreadGroupGui" testclass="ThreadGroup" testname="账号" enabled="true">
+        <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
+        <elementProp name="ThreadGroup.main_controller" elementType="LoopController" guiclass="LoopControlPanel" testclass="LoopController" testname="一次" enabled="true">
+          <boolProp name="LoopController.continue_forever">false</boolProp>
+          <stringProp name="LoopController.loops">1</stringProp>
+        </elementProp>
+        <stringProp name="ThreadGroup.num_threads">${__P(threads,1)}</stringProp>
+        <stringProp name="ThreadGroup.ramp_time">0</stringProp>
+        <boolProp name="ThreadGroup.same_user_on_next_iteration">true</boolProp>
+      </ThreadGroup>
+      <hashTree>
+        <JSR223Sampler guiclass="TestBeanGUI" testclass="JSR223Sampler" testname="绑定当前账号行" enabled="true">
+          <stringProp name="scriptLanguage">groovy</stringProp>
+          <stringProp name="cacheKey">true</stringProp>
+          <stringProp name="script">import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Paths
+
+int row = (props.getProperty('account.first', '1') as int) + ctx.getThreadNum()
+vars.put('account_no', row.toString())
+vars.put('trial_phase', props.getProperty('trial.phase', 'pilot'))
+try {
+    String filename = props.getProperty('accounts.file', '')
+    def rows = Files.readAllLines(Paths.get(filename), StandardCharsets.UTF_8)
+    if (rows.isEmpty() || rows[0].replace('\uFEFF', '') != 'cookie' || row &lt; 1 || row &gt;= rows.size()) {
+        throw new IllegalArgumentException()
+    }
+    String cookieHeaderValue = rows[row]
+    if (!cookieHeaderValue || !cookieHeaderValue.contains('=') || cookieHeaderValue =~ /[\r\n\t]/) {
+        throw new IllegalArgumentException()
+    }
+    vars.put('account_cookie', cookieHeaderValue)
+    def tokenFile = props.getProperty('ctokens.file', '')
+    if (tokenFile) {
+        def tokens = Files.readAllLines(Paths.get(tokenFile), StandardCharsets.UTF_8)
+        vars.put('account_ctoken', java.net.URLEncoder.encode(tokens[row], 'UTF-8').replace('+', '%20'))
+    }
+    SampleResult.setIgnore()
+} catch (Exception ignored) {
+    SampleResult.setResponseCode('ACCOUNT_INPUT')
+    SampleResult.setResponseMessage('Account data unavailable for input row ' + row)
+    SampleResult.setSuccessful(false)
+    SampleResult.setStopTestNow(true)
+}</stringProp>
+        </JSR223Sampler>
+        <hashTree />
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="T01" enabled="true">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/first</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+          <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+          <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.image_parser">false</boolProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <stringProp name="HTTPSampler.connect_timeout">10000</stringProp>
+          <stringProp name="HTTPSampler.response_timeout">15000</stringProp>
+          <stringProp name="HTTPSampler.port">22417</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="浏览器请求头及当前账号 Cookie" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Cookie</stringProp>
+                <stringProp name="Header.value">${account_cookie}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree />
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="HTTP 2xx、布尔 success、会话提示" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+
+String http = prev.getResponseCode() ?: ''
+String body = prev.getResponseDataAsString() ?: ''
+vars.put('redirect_codes', (prev.getSubResults() ?: []).collect { it.getResponseCode() }.findAll { it ==~ /3\d\d/ }.join('|'))
+vars.put('timeout_state', http.contains('Timeout') ? 'server-outcome-unknown' : '')
+String trimmed = body.trim()
+def loginPattern = ~/登[录入](?:状态|态|信息|凭证|会话)?(?:已|已经)?(?:失效|过期|超时)|未登[录入]|请(?:先|重新)登[录入]/
+boolean loginHint = loginPattern.matcher(body).find()
+def payload
+String kind = 'empty'
+if (trimmed) {
+    kind = trimmed.startsWith('&lt;') ? 'markup' : 'other'
+    try {
+        payload = new JsonSlurper().parseText(trimmed)
+        def pending = [payload]
+        while (!loginHint &amp;&amp; !pending.isEmpty()) {
+            def value = pending.pop()
+            if (value instanceof Map) { pending.addAll(value.values()) }
+            else if (value instanceof List) { pending.addAll(value) }
+            else if (value instanceof String) { loginHint = loginPattern.matcher(value).find() }
+        }
+        kind = payload instanceof Map ? 'json-object' : 'json-value'
+    } catch (Exception ignored) {
+        // The retained evidence classifies the body without storing its contents.
+    }
+}
+boolean hasSuccess = payload instanceof Map &amp;&amp; payload.containsKey('success')
+def success = hasSuccess ? payload.success : null
+String observed = !hasSuccess ? 'absent' : success instanceof Boolean ? success.toString() : success == null ? 'null' : success instanceof String ? 'string' : 'other'
+def keys = ['success', 'code', 'status', 'errorCode', 'message', 'msg', 'data', 'result', 'rows', 'total']
+String knownKeys = payload instanceof Map ? keys.findAll { payload.containsKey(it) }.join('|') : ''
+def code = payload instanceof Map ? (payload.containsKey('code') ? payload.code : payload.status) : null
+String safeCode = code != null &amp;&amp; code.toString() ==~ /-?\d{1,8}/ ? code.toString() : ''
+def msg = payload instanceof Map ? (payload.message ?: payload.msg) : null
+String safeMessage = msg instanceof String &amp;&amp; msg.trim().toLowerCase(java.util.Locale.ROOT) in ['ok','success','成功','操作成功','查询成功','请求成功'] ? 'success-message' : ''
+if (msg instanceof String &amp;&amp; msg.trim() ==~ /(?i)(?:missing|required) (?:query |URL )?ctoken|(?:URL |query )?ctoken (?:is )?(?:required|missing)|(?:缺少|缺失)(?:查询参数|URL参数)?ctoken|ctoken(?:不能为空|缺失|必填)/) {
+    safeMessage = 'ctoken-required'
+}
+vars.put('body_kind', kind)
+vars.put('success_value', observed)
+vars.put('login_hint', loginHint.toString())
+vars.put('known_fields', knownKeys)
+vars.put('service_code', safeCode)
+vars.put('message_kind', safeMessage)
+boolean numericZero = payload instanceof Map &amp;&amp; payload.code instanceof Number &amp;&amp; payload.code == 0
+vars.put('code_kind', numericZero ? 'numeric-zero' : 'other')
+def failures = []
+if (!(http ==~ /2\d\d/)) { failures &lt;&lt; 'HTTP status outside 2xx' }
+if (!Boolean.TRUE.equals(success)) { failures &lt;&lt; ('top-level success=' + observed) }
+if (loginHint) { failures &lt;&lt; 'login expiry/sign-in prompt' }
+if (!failures.isEmpty()) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage(failures.join(' / '))
+}</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+        </hashTree>
+        <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy" testname="T02" enabled="true">
+          <elementProp name="HTTPsampler.Arguments" elementType="Arguments">
+            <collectionProp name="Arguments.arguments" />
+          </elementProp>
+          <stringProp name="HTTPSampler.domain">127.0.0.1</stringProp>
+          <stringProp name="HTTPSampler.protocol">http</stringProp>
+          <stringProp name="HTTPSampler.path">/next</stringProp>
+          <stringProp name="HTTPSampler.method">GET</stringProp>
+          <stringProp name="HTTPSampler.implementation">HttpClient4</stringProp>
+          <stringProp name="HTTPSampler.contentEncoding">UTF-8</stringProp>
+          <boolProp name="HTTPSampler.postBodyRaw">false</boolProp>
+          <boolProp name="HTTPSampler.follow_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.auto_redirects">false</boolProp>
+          <boolProp name="HTTPSampler.image_parser">false</boolProp>
+          <boolProp name="HTTPSampler.use_keepalive">true</boolProp>
+          <stringProp name="HTTPSampler.connect_timeout">10000</stringProp>
+          <stringProp name="HTTPSampler.response_timeout">15000</stringProp>
+          <stringProp name="HTTPSampler.port">22417</stringProp>
+        </HTTPSamplerProxy>
+        <hashTree>
+          <HeaderManager guiclass="HeaderPanel" testclass="HeaderManager" testname="浏览器请求头及当前账号 Cookie" enabled="true">
+            <collectionProp name="HeaderManager.headers">
+              <elementProp name="" elementType="Header">
+                <stringProp name="Header.name">Cookie</stringProp>
+                <stringProp name="Header.value">${account_cookie}</stringProp>
+              </elementProp>
+            </collectionProp>
+          </HeaderManager>
+          <hashTree />
+          <JSR223Assertion guiclass="TestBeanGUI" testclass="JSR223Assertion" testname="HTTP 2xx、布尔 success、会话提示" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import groovy.json.JsonSlurper
+
+String http = prev.getResponseCode() ?: ''
+String body = prev.getResponseDataAsString() ?: ''
+vars.put('timeout_state', http.contains('Timeout') ? 'server-outcome-unknown' : '')
+String trimmed = body.trim()
+def loginPattern = ~/登[录入](?:状态|态|信息|凭证|会话)?(?:已|已经)?(?:失效|过期|超时)|未登[录入]|请(?:先|重新)登[录入]/
+boolean loginHint = loginPattern.matcher(body).find()
+def payload
+String kind = 'empty'
+if (trimmed) {
+    kind = trimmed.startsWith('&lt;') ? 'markup' : 'other'
+    try {
+        payload = new JsonSlurper().parseText(trimmed)
+        def pending = [payload]
+        while (!loginHint &amp;&amp; !pending.isEmpty()) {
+            def value = pending.pop()
+            if (value instanceof Map) { pending.addAll(value.values()) }
+            else if (value instanceof List) { pending.addAll(value) }
+            else if (value instanceof String) { loginHint = loginPattern.matcher(value).find() }
+        }
+        kind = payload instanceof Map ? 'json-object' : 'json-value'
+    } catch (Exception ignored) {
+        // The retained evidence classifies the body without storing its contents.
+    }
+}
+boolean hasSuccess = payload instanceof Map &amp;&amp; payload.containsKey('success')
+def success = hasSuccess ? payload.success : null
+String observed = !hasSuccess ? 'absent' : success instanceof Boolean ? success.toString() : success == null ? 'null' : success instanceof String ? 'string' : 'other'
+def keys = ['success', 'code', 'status', 'errorCode', 'message', 'msg', 'data', 'result', 'rows', 'total']
+String knownKeys = payload instanceof Map ? keys.findAll { payload.containsKey(it) }.join('|') : ''
+def code = payload instanceof Map ? (payload.containsKey('code') ? payload.code : payload.status) : null
+String safeCode = code != null &amp;&amp; code.toString() ==~ /-?\d{1,8}/ ? code.toString() : ''
+def msg = payload instanceof Map ? (payload.message ?: payload.msg) : null
+String safeMessage = msg instanceof String &amp;&amp; msg.trim().toLowerCase(java.util.Locale.ROOT) in ['ok','success','成功','操作成功','查询成功','请求成功'] ? 'success-message' : ''
+if (msg instanceof String &amp;&amp; msg.trim() ==~ /(?i)(?:missing|required) (?:query |URL )?ctoken|(?:URL |query )?ctoken (?:is )?(?:required|missing)|(?:缺少|缺失)(?:查询参数|URL参数)?ctoken|ctoken(?:不能为空|缺失|必填)/) {
+    safeMessage = 'ctoken-required'
+}
+vars.put('body_kind', kind)
+vars.put('success_value', observed)
+vars.put('login_hint', loginHint.toString())
+vars.put('known_fields', knownKeys)
+vars.put('service_code', safeCode)
+vars.put('message_kind', safeMessage)
+boolean numericZero = payload instanceof Map &amp;&amp; payload.code instanceof Number &amp;&amp; payload.code == 0
+vars.put('code_kind', numericZero ? 'numeric-zero' : 'other')
+def failures = []
+if (!(http ==~ /2\d\d/)) { failures &lt;&lt; 'HTTP status outside 2xx' }
+if (!Boolean.TRUE.equals(success)) { failures &lt;&lt; ('top-level success=' + observed) }
+if (loginHint) { failures &lt;&lt; 'login expiry/sign-in prompt' }
+if (!failures.isEmpty()) {
+    AssertionResult.setFailure(true)
+    AssertionResult.setFailureMessage(failures.join(' / '))
+}</stringProp>
+          </JSR223Assertion>
+          <hashTree />
+          <JSR223PostProcessor guiclass="TestBeanGUI" testclass="JSR223PostProcessor" testname="仅跟随同源重定向" enabled="true">
+            <stringProp name="scriptLanguage">groovy</stringProp>
+            <stringProp name="cacheKey">true</stringProp>
+            <stringProp name="script">import org.apache.jmeter.protocol.http.sampler.HTTPSampleResult
+
+def origin = { URI uri -&gt;
+    [uri.scheme?.toLowerCase(Locale.ROOT), uri.host?.toLowerCase(Locale.ROOT),
+     uri.port &gt;= 0 ? uri.port : (uri.scheme.equalsIgnoreCase('https') ? 443 : 80)]
+}
+def current = new HTTPSampleResult(prev)
+def uri = current.URL.toURI()
+def allowedOrigin = origin(uri)
+def method = sampler.method
+def redirects = []
+try {
+    while (current.responseCode in ['301', '302', '303', '307', '308']) {
+        redirects.add(current.responseCode)
+        if (redirects.size() &gt; 20) { throw new IllegalArgumentException('limit') }
+        String location = current.redirectLocation
+        if (!location) { throw new IllegalArgumentException('location') }
+        URI next = uri.resolve(location)
+        if (!next.host || next.rawUserInfo != null || origin(next) != allowedOrigin) {
+            throw new IllegalArgumentException('origin')
+        }
+        if ((current.responseCode in ['301','302'] &amp;&amp; method == 'POST') ||
+            (current.responseCode == '303' &amp;&amp; method != 'HEAD')) { method = 'GET' }
+        def hop = sampler.clone()
+        hop.method = method
+        if (method in ['GET','HEAD']) { hop.arguments.removeAllArguments(); hop.postBodyRaw = false }
+        hop.path = (next.rawPath ?: '/') + (next.rawQuery != null ? '?' + next.rawQuery : '')
+        current = hop.sample()
+        prev.addSubResult(current)
+        uri = next
+        prev.responseCode = current.responseCode
+        prev.responseMessage = current.responseMessage
+        prev.responseData = current.responseData
+        prev.contentType = current.contentType
+        prev.dataEncoding = current.dataEncodingNoDefault
+        prev.successful = current.successful
+    }
+} catch (Exception ignored) {
+    prev.responseCode = 'REDIRECT_BLOCKED'
+    prev.responseMessage = 'Redirect origin, location or hop limit rejected'
+    prev.responseData = new byte[0]
+    prev.successful = false
+}
+vars.put('redirect_codes', redirects.join('|'))
+</stringProp>
+          </JSR223PostProcessor>
+          <hashTree />
+          <SyncTimer guiclass="TestBeanGUI" testclass="SyncTimer" testname="等待全部账号完成上一目标" enabled="true">
+            <intProp name="groupSize">0</intProp>
+            <longProp name="timeoutInMs">0</longProp>
+          </SyncTimer>
+          <hashTree />
+        </hashTree>
+      </hashTree>
+    </hashTree>
+  </hashTree>
+</jmeterTestPlan>

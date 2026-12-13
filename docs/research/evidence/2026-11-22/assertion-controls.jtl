@@ -1,0 +1,8 @@
+timeStamp,elapsed,label,responseCode,responseMessage,threadName,dataType,success,failureMessage,bytes,sentBytes,grpThreads,allThreads,URL,Latency,IdleTime,Connect,"account_alias"
+1795278381313,29,boolean-true,200,OK,Independent assertion checks 1-1,text,true,,160,124,1,1,http://127.0.0.1:18688/boolean-true,25,0,20,null
+1795278381422,2,boolean-false,200,OK,Independent assertion checks 1-1,text,false,Value expected to be equal to true,161,125,1,1,http://127.0.0.1:18688/boolean-false,2,0,0,null
+1795278381425,2,string-true,200,OK,Independent assertion checks 1-1,text,false,Value expected to be equal to true,162,123,1,1,http://127.0.0.1:18688/string-true,2,0,1,null
+1795278381428,2,missing,200,OK,Independent assertion checks 1-1,text,false,Value expected to be equal to true,155,119,1,1,http://127.0.0.1:18688/missing,2,0,1,null
+1795278381431,3,html,200,OK,Independent assertion checks 1-1,text,false,"Unexpected character ('<' (code 60)): expected a valid value (JSON String, Number, Array, Object or token 'null', 'true' or 'false')
+ at [Source: (String)""<html>fixture login</html>""; line: 1, column: 2]",163,116,1,1,http://127.0.0.1:18688/html,2,0,1,null
+1795278381435,3,redirect,302,Found,Independent assertion checks 1-1,text,false,Test failed: code expected to match /2[0-9][0-9]/,188,120,1,1,http://127.0.0.1:18688/redirect,2,0,1,null
