@@ -10,19 +10,9 @@ import tempfile
 from urllib.parse import urlsplit
 import xml.etree.ElementTree as ET
 
+from assertions import add_assertions, add_response_parser
 from environment import resolve_java
-
-
-def element(tag, gui, title):
-    return ET.Element(tag, guiclass=gui, testclass=tag, testname=title, enabled="true")
-
-
-def setprop(node, key, value, kind="stringProp"):
-    prop = node.find(f"./*[@name='{key}']")
-    if prop is None:
-        prop = ET.SubElement(node, kind, name=key)
-    prop.tag = kind
-    prop.text = value
+from jmx import element, setprop
 
 
 def command(target):
@@ -125,19 +115,27 @@ def write_draft(targets, samplers, path):
         enabled="true",
     )
     setprop(loop, "LoopController.loops", "1")
+    setprop(loop, "LoopController.continue_forever", "false", "boolProp")
     setprop(threads, "ThreadGroup.num_threads", "1")
     setprop(threads, "ThreadGroup.scheduler", "false", "boolProp")
     group = ET.SubElement(plan, "hashTree")
     defaults = element("ConfigTestElement", "HttpDefaultsGui", "HTTP 请求默认值")
     add_arguments(defaults)
     group.extend([defaults, ET.Element("hashTree")])
+    if any(target.rule for target in targets):
+        add_response_parser(group)
     common = Counter(map(origin, targets)).most_common(1)[0][0]
     fields = ("protocol", "domain", "port")
     for key, value in zip(fields, common):
         setprop(defaults, "HTTPSampler." + key, value)
     for target, sampler in zip(targets, samplers):
         sampler.set("testname", f"{target.titles[0]} [{target.id}]")
-        setprop(sampler, "TestPlan.comments", "、".join(target.titles))
+        identity = {"guest": "访客", "login": "登录用户"}.get(target.identity, "身份待确认")
+        note = {
+            "quotes": "至少返回一条语录，且每条都是字符串。",
+            "ratings": "评分记录必须是数组。没有评分历史时允许空数组。",
+        }.get(target.rule, "")
+        setprop(sampler, "TestPlan.comments", f"{identity} · {'、'.join(target.titles)}。{note}")
         scheme, host, port = origin(target)
         # An empty sampler port would inherit an unrelated custom default.
         if not port and common[2]:
@@ -164,12 +162,18 @@ def write_draft(targets, samplers, path):
             setprop(body, "Argument.metadata", "=")
         group.append(sampler)
         children = ET.SubElement(group, "hashTree")
-        manager = element("HeaderManager", "HeaderPanel", "HTTP 信息头管理器")
+        manager = element("HeaderManager", "HeaderPanel", f"请求头 · {identity}")
+        if target.identity == "guest":
+            setprop(manager, "TestPlan.comments", "访客请求不带账号 Cookie。")
+        elif target.identity == "login":
+            setprop(manager, "TestPlan.comments", "执行时按本轮账号数据行绑定会话。")
         headers = ET.SubElement(manager, "collectionProp", name="HeaderManager.headers")
         for key, value in target.headers:
             header = ET.SubElement(headers, "elementProp", name="", elementType="Header")
             setprop(header, "Header.name", key)
             setprop(header, "Header.value", value)
         children.extend([manager, ET.Element("hashTree")])
+        if target.rule:
+            add_assertions(children, target)
     ET.indent(root)
     path.write_bytes(ET.tostring(root, encoding="utf-8", xml_declaration=True).replace(b"\r", b"&#13;"))

@@ -14,6 +14,8 @@ curl 'https://shop.example.invalid/orders?tag=a&tag=b' -H 'X-Client: demo'
 
 正文可用内联 JSON、URL 编码表单和纯文本。字符编码取 Content-Type 的 charset，缺省 UTF-8。支持 `-X`、`-H`、`-b`、`--url`、`-d`、`--data`、`--data-raw`、`--compressed`、`-L` 和 `--location`。仅明确要求时标记同源跳转。上传、二进制、动态签名和需额外凭据的内容应先澄清。抓包 Cookie 和 URL 查询 ctoken 不写入草稿。正文和普通参数会出现在脚本中，请先替换隐私内容。
 
+按[逐目标确认与编辑断言](assertions.md)说明判据依据、核对正反例并处理实测差异。
+
 ## 已有授权会话
 
 从技能目录执行。假定上例已保存为本机 batch.md，两个接口均约定 HTTP 2xx、有效 JSON、顶层布尔值 success 为 true 且无登录失效提示。T01 是访客，T02 需要已有会话。按实际约定设置每个目标。
