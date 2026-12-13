@@ -1,0 +1,5 @@
+[
+  {"messages": [{"detail": "Invalid\tsession PRIVATE_BODY"}], "expired": true},
+  {"messages": [{"detail": ["Token has\nexpired PRIVATE_BODY"]}], "expired": true},
+  {"messages": [{"Invalid session": false, "detail": ["active", null]}], "expired": false}
+]
