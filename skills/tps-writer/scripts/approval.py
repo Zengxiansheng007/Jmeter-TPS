@@ -11,6 +11,11 @@ def digest(value):
     return hashlib.sha256(canonical).hexdigest()
 
 
+def approval_scope(manifest):
+    """Fields covered by the scope hash in an existing preflight record."""
+    return {k: v for k, v in manifest.items() if k not in ("scope_sha256", "authorized", "errors")}
+
+
 def resend_risk(record, targets):
     """A previous read-only approval cannot settle a missing or timed-out result."""
     labels = {t["id"] for t in targets}

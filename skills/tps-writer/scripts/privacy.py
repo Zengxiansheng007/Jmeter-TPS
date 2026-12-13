@@ -6,10 +6,22 @@ import xml.etree.ElementTree as ET
 from urllib.parse import quote_plus, unquote_plus, urlsplit
 
 
+PRIVATE_KEY = re.compile(
+    r"password|passwd|secret|token|api[-_]?key|cookie|session|authorization|credential|signature|"
+    r"(?:^|[-_])(?:auth|sid|sign|jwt|bearer)(?:$|[-_])",
+    re.I,
+)
+
+
 def cookie_values(row):
-    # Ignore non-identifying flags like locale=1 while tracking distinctive Cookie values.
-    values = (part.partition("=")[2].strip() for part in row.split(";"))
-    return {value for value in values if len(value) >= 6}
+    values = set()
+    for part in row.split(";"):
+        key, _, value = part.partition("=")
+        value = value.strip().strip('"')
+        # Session keys identify even a very short value. Ignore ordinary flags like locale=1.
+        if value and (len(value) >= 6 or PRIVATE_KEY.search(key.strip())):
+            values.add(value)
+    return values
 
 
 def private_values(batch, *, include_profiles=True):
@@ -30,7 +42,15 @@ def reject_exposed(batch):
 
     def exposed(text):
         decoded = unquote_plus(unescape(text))
-        return any(value in text or value in decoded for value in values)
+        for value in values:
+            if len(value) <= 2 and value.isalnum():
+                # A one-letter session value can also occur inside an unrelated word such as "query".
+                token = rf"(?<![A-Za-z0-9]){re.escape(value)}(?![A-Za-z0-9])"
+                if re.search(token, text) or re.search(token, decoded):
+                    return True
+            elif value in text or value in decoded:
+                return True
+        return False
 
     for i, message in enumerate(batch.errors):
         if exposed(message):
@@ -45,7 +65,7 @@ def reject_exposed(batch):
 
 
 def markers_for(values):
-    # Short login names and query values are checked in user fields before generating any files.
+    # Short private values are checked in user fields, not against bundled JMeter assets.
     return {encoded.encode() for v in values if len(v) >= 6 for encoded in (v, escape(v), quote_plus(v))}
 
 

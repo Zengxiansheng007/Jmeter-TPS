@@ -5,7 +5,7 @@ import re
 
 import quickpizza
 from batch_run import reconcile, run_plan, sha256
-from approval import Approval, digest, resend_risk
+from approval import Approval, approval_scope, digest, resend_risk
 from preflight import RULES
 
 
@@ -89,7 +89,7 @@ def diagnostic_scope(args):
     record = json.loads(original.read_bytes())
     approval = source / "preflight.json"
     manifest = json.loads(approval.read_bytes())
-    scope = {k: v for k, v in manifest.items() if k not in ("scope_sha256", "authorized", "errors")}
+    scope = approval_scope(manifest)
     files = record["files_sha256"]
     jtl = source / "result/full.jtl"
     actual = reconcile(scope["expected"], jtl)

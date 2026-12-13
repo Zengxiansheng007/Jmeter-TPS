@@ -56,11 +56,11 @@ class SingleRound(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.received = []
-        self.wire = []
-        self.locations = {}
+        self.received: list[tuple[str, list[str]]] = []
+        self.wire: list[tuple[str, str, str | None, bytes]] = []
+        self.locations: dict[str, str] = {}
         self.second = threading.Event()
-        self.reply_order = []
+        self.reply_order: list[str] = []
 
         class Receiver(BaseHTTPRequestHandler):
             def log_message(handler, *args):
@@ -290,6 +290,28 @@ class SingleRound(unittest.TestCase):
         self.assertEqual(self.rows[0]["success"], "true")
         self.assertFalse(self.record["passed"])
 
+    def test_carets_in_bash_json_are_literal_and_equivalent_cmd_input_is_sent_once(self):
+        inputs = r"""符号查询
+curl 'URL' -H 'Content-Type: application/json' --data-raw '{"operator":"^"}'
+命令提示符
+curl ^"URL^" -H ^"Content-Type: application/json^" --data-raw ^"{^\^"operator^\^":^\^"^^^\^"}^"
+含空格的符号
+curl 'URL' -H 'Content-Type: application/json' --data-raw '{"operator":"a ^"}'
+""".replace("URL", self.base + "/r")
+        self.run_writer(
+            inputs,
+            *[s for n in ("T01", "T02") for s in ("--guest-target", n, "--rule", n + "=success")],
+        )
+        self.assertEqual(
+            self.wire,
+            [
+                ("POST", "/r", None, b'{"operator":"^"}'),
+                ("POST", "/r", None, b'{"operator":"a ^"}'),
+            ],
+        )
+        manifest = json.loads((self.out / "preflight.json").read_text(encoding="utf8"))
+        self.assertEqual(manifest["targets"][0]["titles"], ["符号查询", "命令提示符"])
+
     def test_three_accounts_two_requests_keep_ordered_queries_and_encoded_bodies(self):
         path = "/v2/update?x=2&flag&x=1&code=%2F"
         inputs = f"""JSON
@@ -335,6 +357,7 @@ curl -X PUT '{self.base}{path}' -H 'X-Action: text' -H 'Content-Type: text/plain
         self.assertIn("6 条业务样本", summary)
 
     def test_ambiguous_or_unmatchable_cookie_rows_are_blocked_preflight(self):
+        assert JMETER
         source = self.root / "query.txt"
         source.write_text(f"curl '{self.base}/me'\n", encoding="utf8")
         for i, rows in enumerate(["sid=a; k=b\nk=b; sid=a\n", "sid=a \n"]):

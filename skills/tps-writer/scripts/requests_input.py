@@ -5,7 +5,7 @@ import re
 import shlex
 from urllib.parse import unquote_plus, urlsplit, urlunsplit
 
-from privacy import cookie_values
+from privacy import PRIVATE_KEY, cookie_values
 
 
 @dataclass
@@ -58,14 +58,21 @@ def cmd_words(command):
     return words
 
 
-def bash_words(command):
-    # Replace ANSI-C literals with safely quoted text before POSIX tokenization.
+def browser_words(command):
+    # Chrome cmd escapes argument delimiters. Carets inside Bash strings are literal data.
+    windows = command.split(None, 1)[0] == "curl.exe"
     output = []
     i = 0
     quote = None
     escapes = {"n": "\n", "r": "\r", "t": "\t", "'": "'", '"': '"', "\\": "\\"}
     while i < len(command):
         ch = command[i]
+        if quote is None and i and command[i - 1].isspace():
+            if command.startswith('^"', i):
+                return cmd_words(command)
+            if command.startswith(("'", "$'"), i):
+                windows = False
+        # Replace ANSI-C literals with safely quoted text before POSIX tokenization.
         if quote is None and command.startswith("$'", i):
             value = []
             i += 2
@@ -89,15 +96,10 @@ def bash_words(command):
             if ch in ("'", '"') and quote in (None, ch):
                 quote = None if quote else ch
         i += 1
-    return shlex.split("".join(output))
+    return cmd_words(command) if windows else shlex.split("".join(output))
 
 
 INVALID_TEXT = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
-PRIVATE_KEY = re.compile(
-    r"password|passwd|secret|token|api[-_]?key|cookie|session|authorization|credential|signature|"
-    r"(?:^|[-_])(?:auth|sid|sign|jwt|bearer)(?:$|[-_])",
-    re.I,
-)
 FIELD_NAME = re.compile(r"""(?:^|[?&;{,\s])["']?([\w.-]+)["']?\s*[:=]""")
 
 
@@ -125,8 +127,7 @@ def markdown_link(text):
 def parse_one(command, title, captured):
     if INVALID_TEXT.search(command) or any(x in command for x in ("${", "$(", chr(96))):
         raise ValueError("需要静态文本，不能使用动态表达式")
-    cmd = '^"' in command or (command.startswith("curl.exe ") and "'" not in command)
-    words = (cmd_words(command) if cmd else bash_words(command))[1:]
+    words = browser_words(command)[1:]
     if any("${" in word for word in [title, *words]):
         raise ValueError("请求包含 JMeter 表达式，请提供字面值")
     tokens = iter(words)

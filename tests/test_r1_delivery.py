@@ -57,12 +57,10 @@ class Delivery(unittest.TestCase):
         class Receiver(BaseHTTPRequestHandler):
             def do_GET(self):
                 if self.path == "/missing":
-                    for f in (cls.root / "missing").glob("run-*/summary.md"):
-                        f.unlink(missing_ok=True)
+                    (cls.root / "missing/summary.md").unlink()
                 elif self.path == "/tainted":
-                    for f in (cls.root / "tainted").glob("run-*/summary.md"):
-                        with f.open("a", encoding="utf8") as stream:
-                            stream.write("PRIVATE_ROW_811")
+                    with (cls.root / "tainted/summary.md").open("a", encoding="utf8") as stream:
+                        stream.write("PRIVATE_ROW_811")
                 else:
                     cls.received.append((self.path, self.headers.get("Cookie")))
                 self.send_response(200, "PRIVATE_REASON_89")
@@ -279,8 +277,6 @@ class Delivery(unittest.TestCase):
         args = [
             "--requests",
             source,
-            "--out",
-            trial,
             "--login-target",
             "T01",
             "--accounts",
@@ -288,10 +284,12 @@ class Delivery(unittest.TestCase):
             "--rule",
             "T01=success",
         ]
-        self.submit(*args)
-        scope = read(trial / "preflight.json")["scope_sha256"]
-        result = self.submit(*args, "--authorize", scope, "--execute", code=1)
+        prior = Path(self.submit(*args, "--out", self.root / f"{mode}-preflight").splitlines()[0])
+        before = snapshot(prior)
+        scope = read(prior / "preflight.json")["scope_sha256"]
+        result = self.submit(*args, "--out", trial, "--authorize", scope, "--execute", code=1)
         output = Path(result.splitlines()[0])
+        self.assertEqual(snapshot(prior), before)
         self.assertIn("暂不可交接", result)
         self.assertIn("脱敏", result)
         self.assertNotIn("PRIVATE_ROW_811", result)

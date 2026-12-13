@@ -24,7 +24,7 @@ class Preflight(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name)
-        self.received = []
+        self.received: list[tuple[str, int]] = []
 
         class Receiver(BaseHTTPRequestHandler):
             def handle_one_request(handler):
@@ -65,6 +65,7 @@ class Preflight(unittest.TestCase):
             timeout=90,
         )
         self.assertEqual(result.returncode, code, result.stderr + result.stdout)
+        self.console = result.stdout + result.stderr
         self.out = Path(result.stdout.splitlines()[0])
         self.summary = (self.out / "summary.md").read_text(encoding="utf8")
         self.status = (self.out / "preflight.status").read_text(encoding="utf8").strip()
@@ -87,7 +88,8 @@ class Preflight(unittest.TestCase):
         self.assertEqual(data["expected"], [["T01", "guest"]])
         self.assertEqual(data["targets"][0]["titles"], ["查询清单", "命令提示符", "表格标题", "别名"])
         tree = ET.parse(self.out / "draft.jmx")
-        self.assertEqual(tree.find(".//ThreadGroup").get("enabled"), "false")
+        (group,) = tree.findall(".//ThreadGroup")
+        self.assertEqual(group.get("enabled"), "false")
         (sampler,) = tree.findall(".//HTTPSamplerProxy")
         self.assertEqual(sampler.get("testname"), "查询清单 [T01]")
         self.assertEqual(sampler.findtext("*[@name='HTTPSampler.path']"), "/v2/a/b?x=1&x=2&flag&k=a%20b")
@@ -229,6 +231,7 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
         self.assertEqual(self.status, "pending")
 
     def check_editor_ports(self, default_port, ports):
+        assert JMETER
         home = Path(JMETER).resolve().parents[1]
         classpath = os.pathsep.join(str(home / d / "*") for d in ("bin", "lib", "lib/ext"))
         java = shutil.which("java") or "java"
@@ -386,6 +389,28 @@ curl 'https://example.invalid/v1/orders?a=2&a=1' -H 'Content-Type: application/j
         for file in self.out.iterdir():
             if file.is_file():
                 self.assertNotIn(b"NEVER_OUTPUT", file.read_bytes())
+
+    @unittest.skipUnless(JMETER, "需要真实 JMeter 5.6.3")
+    def test_short_session_values_are_private_but_flags_and_unrelated_words_are_safe(self):
+        data = self.submit(
+            f"抓包标题V4x7K\ncurl '{self.base}/read' -b 'sid=V4x7K; locale=1'\n"
+            f"账号查询\ncurl '{self.base}/order?note=A5%79Z3'\n"
+            f"普通正文\ncurl '{self.base}/post' -H 'Cookie: JSESSIONID=q' -d 'note=q'\n"
+            f"查询 1\ncurl '{self.base}/query?seq=1'\n",
+            *[s for n in range(1, 5) for s in ("--login-target", f"T{n:02d}", "--rule", f"T{n:02d}=success")],
+            "--accounts-stdin",
+            stdin="cookie\nsid=A5yZ3; locale=1\n",
+            code=2,
+        )
+        self.assertEqual(self.status, "blocked")
+        self.assertEqual([t["titles"] for t in data["targets"]], [["查询 1"]])
+        self.assertEqual(data["expected"], [["T04", "1"]])
+        self.assertIn("/query?seq=1", (self.out / "draft.jmx").read_text(encoding="utf8"))
+        for marker in ("V4x7K", "A5yZ3", "A5%79Z3", "note=q"):
+            self.assertNotIn(marker, self.console)
+            for file in self.out.rglob("*"):
+                if file.is_file():
+                    self.assertNotIn(marker.encode(), file.read_bytes(), file.name)
 
     def test_sensitive_keys_and_headers_are_never_echoed(self):
         keys = ("cookie", "authorization", "X-Auth-Token", "session%49d", "credential", "passwd", "sid")

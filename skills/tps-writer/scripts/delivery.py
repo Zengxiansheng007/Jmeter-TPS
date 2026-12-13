@@ -12,7 +12,7 @@ from accounts import read_column
 from batch_run import reconcile, sha256
 from dashboard import checked_hash
 from diagnostics import combination
-from approval import digest
+from approval import approval_scope, digest
 from privacy import clean_material, cookie_values
 import quickpizza
 
@@ -51,11 +51,10 @@ def evidence_issues(out, record):
     if sha256(preflight) != record["preflight_sha256"]:
         return ["预检记录已变化，请核对授权范围并另开一轮整批复验。"]
     scope = json.loads(preflight.read_bytes())
-    authorized = {k: v for k, v in scope.items() if k not in ("scope_sha256", "authorized", "errors")}
     if (
         scope["authorized"] is not True
         or scope["errors"] != []
-        or digest(authorized) != scope["scope_sha256"]
+        or digest(approval_scope(scope)) != scope["scope_sha256"]
         or scope["expected"] != list(map(list, record["expected"]))
     ):
         return ["预检授权或预期组合不符，请重新确认并整批复验。"]

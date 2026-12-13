@@ -2,6 +2,9 @@ import org.apache.jmeter.util.JMeterUtils
 import org.apache.jmeter.save.SaveService
 import org.apache.jmeter.control.gui.TestPlanGui
 import org.apache.jmeter.threads.gui.ThreadGroupGui
+import org.apache.jmeter.testelement.TestPlan
+import org.apache.jmeter.threads.ThreadGroup as JMeterThreadGroup
+import org.apache.jmeter.protocol.http.control.HeaderManager
 import org.apache.jmeter.protocol.http.sampler.HTTPSamplerProxy
 import org.apache.jmeter.protocol.http.control.gui.HttpTestSampleGui
 import org.apache.jmeter.protocol.http.config.gui.HttpDefaultsGui
@@ -13,8 +16,8 @@ JMeterUtils.setJMeterHome(args[0])
 JMeterUtils.loadJMeterProperties(args[0] + '/bin/jmeter.properties')
 JMeterUtils.initLocale()
 def tree = SaveService.loadTree(new File(args[1]))
-def plan = tree.list().first()
-def group = tree.getTree(plan).list().first()
+def plan = tree.list().find { it instanceof TestPlan }
+def group = tree.getTree(plan).list().find { it instanceof JMeterThreadGroup }
 assert !group.isEnabled()
 def children = tree.getTree(plan).getTree(group)
 def defaults = children.list().find { it.name == 'HTTP 请求默认值' }
@@ -39,7 +42,9 @@ SwingUtilities.invokeAndWait {
         assert copied.getPath() == request.getPath()
         assert copied.getPropertyAsString('HTTPSampler.port') == ports[i]
         assert copied.getMethod() == 'GET'
-        new HeaderPanel().configure(children.getTree(request).list().first())
+        def headers = children.getTree(request).list().findAll { it instanceof HeaderManager }
+        assert headers.size() == 1
+        new HeaderPanel().configure(headers[0])
         println 'GUI round-trip ' + copied.getName() + ' ' + copied.getPath()
     }
 }
