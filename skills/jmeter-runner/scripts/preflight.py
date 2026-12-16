@@ -81,7 +81,7 @@ def write_copy(source, target_id, destination, *, threads, duration, ramp, trial
     loop = group.find("*[@name='ThreadGroup.main_controller']")
     _set(loop, "LoopController.loops", 1 if trial else -1, "stringProp")
     _set(loop, "LoopController.continue_forever", False, "boolProp")
-    for config, (filename, _, _) in scan.files.items():
+    for config, (filename, _, _) in scan.files_for([target_id]).items():
         config.xml.find("*[@name='filename']").text = str(filename)
     try:
         path = Path(destination)
