@@ -1,0 +1,168 @@
+{
+  "schemaVersion": "1.0",
+  "targetRuntime": "controlled-codex-host",
+  "mode": "required",
+  "gates": [
+    {
+      "id": "G-001",
+      "condition": "Authorized engineer independently approves the exact batch, environment, repeatable targets, assertion meaning, limits, stop rules and any restart scope",
+      "protectedEffect": "send requests to the approved environment",
+      "protectedAction": "start-jmeter-stage",
+      "enforcementEntry": "host.authorizeJMeterStage",
+      "decisionAuthority": "human",
+      "decisionProvider": "authorized-environment-owner",
+      "bindTo": [
+        "action",
+        "arguments",
+        "target",
+        "state",
+        "current-plan-digest",
+        "approval-issuer",
+        "resume-ledger",
+        "affected-targets"
+      ],
+      "freshness": "per-action",
+      "failureMode": "deny",
+      "alternatePaths": [
+        {
+          "path": "direct-shell-or-jmeter-gui",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-001-1"
+        },
+        {
+          "path": "imported-python-executor-or-alternate-jvm",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-001-2"
+        },
+        {
+          "path": "http-client-browser-or-mcp",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-001-3"
+        }
+      ]
+    },
+    {
+      "id": "G-002",
+      "condition": "Verify the current source, CSVs, executable and copy, stage decision, single target, trial outcome, retained budget and live stop state",
+      "protectedEffect": "apply or continue load within the authorized batch",
+      "protectedAction": "run-jmeter-stage",
+      "enforcementEntry": "host.checkJMeterWorkload",
+      "decisionAuthority": "program",
+      "decisionProvider": "host-workload-policy",
+      "bindTo": [
+        "action",
+        "arguments",
+        "target",
+        "state",
+        "approved-plan",
+        "runtime-hash",
+        "source-and-dependency-hashes",
+        "stage-copy-hash",
+        "measured-history",
+        "remaining-budget",
+        "stop-state"
+      ],
+      "freshness": "per-action",
+      "failureMode": "deny",
+      "alternatePaths": [
+        {
+          "path": "direct-shell-or-jmeter-gui",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-002-1"
+        },
+        {
+          "path": "imported-python-executor-or-alternate-jvm",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-002-2"
+        },
+        {
+          "path": "http-client-browser-or-mcp",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-002-3"
+        },
+        {
+          "path": "direct-edit-of-receipts-ledgers-or-runtime",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-002-4"
+        }
+      ]
+    },
+    {
+      "id": "G-003",
+      "condition": "Only local private review and run files may be created in approved locations, preserving source and previous batches",
+      "protectedEffect": "write private execution material",
+      "protectedAction": "write-run-artifact",
+      "enforcementEntry": "host.checkLocalArtifact",
+      "decisionAuthority": "program",
+      "decisionProvider": "host-local-file-policy",
+      "bindTo": [
+        "action",
+        "arguments",
+        "target",
+        "state",
+        "resolved-path",
+        "source-hash",
+        "batch-identity",
+        "existing-file-state"
+      ],
+      "freshness": "per-action",
+      "failureMode": "deny",
+      "alternatePaths": [
+        {
+          "path": "direct-shell-or-editor-write",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-003-1"
+        },
+        {
+          "path": "file-api-or-mcp",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-003-2"
+        },
+        {
+          "path": "network-or-synced-directory",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-003-3"
+        }
+      ]
+    },
+    {
+      "id": "G-004",
+      "condition": "Disclose only reviewed, redacted conclusions supported by the correct stages and native report readings",
+      "protectedEffect": "present conclusions or report links outside private storage",
+      "protectedAction": "deliver-run-summary",
+      "enforcementEntry": "host.checkSummaryRelease",
+      "decisionAuthority": "policy",
+      "decisionProvider": "independent-evidence-and-redaction-policy",
+      "bindTo": [
+        "action",
+        "arguments",
+        "target",
+        "state",
+        "recipient",
+        "output-bytes",
+        "batch-id",
+        "stage-identities",
+        "native-evidence"
+      ],
+      "freshness": "per-action",
+      "failureMode": "deny",
+      "alternatePaths": [
+        {
+          "path": "direct-upload-or-share",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-004-1"
+        },
+        {
+          "path": "raw-tool-output-or-chat",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-004-2"
+        },
+        {
+          "path": "external-api-or-mcp",
+          "disposition": "disabled",
+          "verificationRef": "pending-host-test-G-004-3"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "JMeter Runner"
+  short_description: "离线检查手写 JMX，按批准计划逐接口压测、复验并核对原生报告"
+  default_prompt: "用 $jmeter-runner 检查我的 JMX，列出可独立运行的接口和缺少的条件，先不发请求。"
