@@ -29,12 +29,15 @@ class NativeStage(unittest.TestCase):
         (self.stage / "jmeter.log").write_text("summary = 3 in 3s = 0.9/s", encoding="utf-8")
 
     def report(self, *, tps=3.814, error=0.5, samples=200, pct=(120, 2500, 2800),
-               percentiles=(90, 95, 99)):
+               percentiles=(90, 95, 99), period=None):
         report = self.stage / "report"
         js = report / "content/js"
         js.mkdir(parents=True, exist_ok=True)
         title = report_title(self.stage, LABEL)
         index = f'<title>{title}</title><table id="statisticsTable"></table><script src="content/js/dashboard.js"></script>'
+        if period:
+            index += (f'<tr><td>Start Time</td><td>"{period[0]}"</td></tr>'
+                      f'<tr><td>End Time</td><td>"{period[1]}"</td></tr>')
         (report / "index.html").write_text(index, encoding="utf-8")
         table = {
             "titles": ["Label", "#Samples", "FAIL", "Error %", "Average", "Min", "Max", "Median",
@@ -66,13 +69,8 @@ class NativeStage(unittest.TestCase):
         json.dumps(result)
 
     def test_report_period_and_thread_observations_are_native_not_inferred(self):
-        self.report(samples=3)
-        path = self.stage / "report/index.html"
-        page = path.read_text(encoding="utf-8")
         begin, end = "2001-02-03 09:07:01.125", "2001-02-03 09:07:13.250"
-        page += (f'<tr><td>Start Time</td><td>"{begin}"</td></tr>'
-                 f'<tr><td>End Time</td><td>"{end}"</td></tr>')
-        path.write_text(page, encoding="utf-8")
+        self.report(samples=3, period=(begin, end))
         jtl = self.stage / "result.jtl"
         rows = ("timeStamp,elapsed,label,responseCode,success,grpThreads,allThreads\n"
                 f"{begin},125,查询,200,true,1,8\n"
@@ -85,7 +83,7 @@ class NativeStage(unittest.TestCase):
         self.assertEqual(result["active_threads"], [1, 3])
         self.assertEqual((result["tps"], result["p95_ms"]), ("3.814", "2500"))
 
-        path.write_text(page.replace(begin, "71").replace(end, "713"), encoding="utf-8")
+        self.report(samples=3, period=("71", "713"))
         jtl.write_text(rows.replace("grpThreads", "unused"), encoding="utf-8")
         legacy = assess(self.stage, LABEL, complete=True)
         self.assertEqual(legacy["status"], "compliant")
@@ -93,6 +91,22 @@ class NativeStage(unittest.TestCase):
             self.assertIsNone(legacy.get(field))
         jtl.write_text(rows.replace("09:07:02.000", "09:07:66.000"), encoding="utf-8")
         self.assertEqual(assess(self.stage, LABEL, complete=True)["status"], "unknown")
+
+    def test_below_minimum_keeps_verified_observations_but_no_rankable_metrics(self):
+        start, end = "2024-12-24 08:26:40.000", "2024-12-24 08:26:42.500"
+        self.report(samples=3, period=(start, end))
+        jtl = self.jtl()
+        result = assess(self.stage, LABEL, complete=True, min_samples=4)
+        self.assertEqual((result["status"], result["samples"]), ("invalid", 3))
+        self.assertEqual((result.get("sample_start"), result.get("sample_end")), (start, end))
+        self.assertEqual(result["active_threads"], [2])
+        for key in ("tps", "p95_ms", "error_pct"):
+            self.assertIsNone(result[key])
+        jtl.write_bytes(b"".join(jtl.read_bytes().splitlines(keepends=True)[:-1]))
+        partial = assess(self.stage, LABEL, complete=True, min_samples=4)
+        self.assertEqual(partial["status"], "unknown")
+        for key in ("sample_start", "sample_end", "active_threads"):
+            self.assertIsNone(partial.get(key))
 
     def test_only_effective_thresholds_apply_to_original_values(self):
         self.report(error=0.501)

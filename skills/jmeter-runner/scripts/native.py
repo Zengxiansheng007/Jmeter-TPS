@@ -201,7 +201,9 @@ def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout,
     if existing and rows is not None and not confirms_jtl(stage, rows, required=require_summary):
         return _exclude("unknown", "无法用结束摘要核实 JTL 完整性，保留本档材料并暂停该接口", entry)
     result = _judge(stats[label], data, column, entry, *thresholds)
-    if result["status"] in ("compliant", "over"):
+    # A complete nonempty stage can be excluded solely by the ranking sample floor.
+    # Keep its native observations when both report rows agree on the sample count.
+    if result["samples"] and result["samples"] == data[1]:
         start, end = sample_period(index)
         result.update(sample_start=start, sample_end=end, active_threads=active)
     return result
