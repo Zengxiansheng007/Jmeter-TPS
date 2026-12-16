@@ -106,7 +106,7 @@ def assess(stage, label, *, complete, p95_ms=2500, error_pct=0.5, min_samples=No
            require_summary=False):
     """Read one stage. Only a confirmed complete execution may trigger offline recovery.
 
-    Runner sets require_summary for automatic recovery. External callers without
+    Runner sets require_summary for every stage. External callers without
     engine logs must independently verify provenance and the entire JTL before
     asserting complete=True. A syntactically valid prefix is insufficient.
     For a non-Runner report, supply source_title only after verifying its provenance.
@@ -137,12 +137,14 @@ def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout,
     if complete is not True:
         return _exclude("unknown", "无法确认本档执行完整，暂停该接口", entry)
     jtl = stage / "result.jtl"
+    existing = report.exists()
     rows = None
-    if jtl.exists() or not report.exists():
+    if require_summary or jtl.exists() or not existing:
         rows = _check_jtl(jtl, label)
-        if isinstance(rows, dict):
+        # A local CSV fault must not conceal a foreign batch or mixed dashboard.
+        if isinstance(rows, dict) and (rows["scope"] == "batch" or not existing):
             return rows
-    if not report.exists():
+    if not existing:
         if not confirms_jtl(stage, rows, required=require_summary):
             return _exclude("unknown", "无法用结束摘要核实 JTL 完整性，保留本档材料并暂停该接口")
         try:
@@ -177,9 +179,14 @@ def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout,
         return _exclude("unknown", "缺少唯一匹配的目标统计行，暂停整批", scope="batch")
     if stats.keys() - {label, "Total"}:
         return _exclude("invalid", "混入其他目标，暂停整批", scope="batch")
+    if isinstance(rows, dict):
+        return rows
     samples = stats[label].get("sampleCount")
     if rows is not None and type(samples) is int and samples != rows:
         return _exclude("unknown", "JTL 与原生样本数不符，无法确认本档完整性，暂停整批", scope="batch")
+    # A dashboard generated from a truncated JTL will agree with its truncated input.
+    if existing and rows is not None and not confirms_jtl(stage, rows, required=require_summary):
+        return _exclude("unknown", "无法用结束摘要核实 JTL 完整性，保留本档材料并暂停该接口", entry)
     return _judge(stats[label], data, column, entry, *thresholds)
 
 

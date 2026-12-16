@@ -399,7 +399,9 @@ class ExecutorTests(unittest.TestCase):
             finishes = "".join(worker(48 + i, f"Thread finished: 查询 1-{i}") for i in range(1, threads + 1))
             return (f"INFO o.a.j.t.ThreadGroup: Starting thread group... number=1 threads={threads} ramp-up=0 "
                     f"delayedStart=false\n{starts}{end}{finishes}"
-                    "INFO o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test\n")
+                    "INFO o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test\n"
+                    f"INFO [tid=40] o.a.j.r.Summariser: summary = {threads} in 00:00:01 = 1.0/s "
+                    "Avg: 9 Min: 9 Max: 9 Err: 0 (0.00%)\n")
 
         trial_log = events(1, worker(49, "Thread is done: 查询 1-1"))
         timer = worker(49, "The delay would be longer than the scheduled period, so stop thread now.", "DEBUG")

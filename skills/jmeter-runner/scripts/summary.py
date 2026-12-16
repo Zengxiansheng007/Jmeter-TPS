@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import uuid
 
-from jmx_tree import PRIVATE_TEXT, display_name
+from jmx_tree import display_name
 from metrics import REPEAT_MIN_PCT, dashboard_display, reproduced
 from summary_plot import analysis, charts
 
@@ -28,16 +28,38 @@ _UNITS = {"tps": "", "p95_ms": " ms", "error_pct": "%"}
 
 _TERMS = {
     "TPS", "ms", "P", "JMX", "JTL", "JMeter", "JSON", "HTTP", "HTTPS", "CSV", "GUI", "JVM",
-    "statistics", "json", "throughput", "sampleCount", "errorPct", "UTC", "T", "Z", "E",
+    "statistics", "json", "throughput", "sampleCount", "errorPct", "UTC", "T", "Z", "E", "JDK", "JAVA", "HOME",
 }
+_COUNT = r"[0-9]{1,10}/[0-9]{1,10}"
+_QUOTA = re.compile(rf"本接口正式执行 {_COUNT} 次。粗测 {_COUNT}，细测 {_COUNT}，复验 {_COUNT}。")
+# Match complete diagnostic words only. A status prefix does not make trailing
+# free text public. Unknown vocabulary stays in the local batch record.
+_DIAGNOSTICS = re.compile("|".join(sorted("""
+    合规 超标 未通过 通过 失败 无效 不可判定 普通 唯一 其他 混入 排除 本档 同档 测量 零样本
+    目标 标签 接口 请求 响应 断言 业务 成功 样本数 样本 低于 超过 错误率 百分位 读数 判据
+    原生 统计表 统计行 报告 首页 序号 原材料 材料 诊断 日志 采样 记录 字段 格式 损坏 重复
+    匹配 读取 保留 核对 核实 生成 离线 完整性 完整 确认 证据 引擎 报错 配置 缺少 缺失 不符
+    有效 未设 下限 留意 风险 小样本 等待 准备 试跑 调用 启动 线程数 线程 升压 提前 结束
+    计划 正式 档位 执行 完成 权限 环境 安装 工作目录 运行 异常 退出 保护 中止 条件 连续
+    区间 摘要 收到 停止 用户 要求 暂停 整批 批次 本批 时间 上限 影响 范围 不明 实际
+    原因 此前 处理 查阅 结果 剩余 预算 首档 复验 额度 耗尽 部分 输入 授权 重新 预检 完毕
+    最后 使用 已达 本机 长时间 并发 可测 实测 未测 之间 整数 中点 批准 阶梯 粗测 达到
+    增长 尚未 探明 性能 峰值 补测 细测 递补 首次 排名 优先 后续 测试 探索 选档 规则
+    次数 最低 找到 已用尽 已用完 预留 一次 候选 顺序 一致 两次 所有 尝试 安排 并列
+    依赖 变更 失效 汇总 更新 恢复 编号 脚本 原批次 负载 需要 下的 私有 指定 三个 恰好一列
+    出现 恰有 不足以 不足 无法 仍在 取 与 或 请 该 均 不 有 以 的 用 为 和 已 未
+    可 能 按 须 但 多 次 本 并 且 在 第 时 秒 列 原 档 少 零 无 高 总
+""".split(), key=len, reverse=True)))
 
 
 def _reason(text):
     """Only accept public Runner diagnostics. Never copy arbitrary engine messages."""
     if not text:
         return ""
-    words = set(re.findall("[A-Za-z]+", text))
-    if (words - _TERMS or PRIVATE_TEXT.search(text)
+    if _QUOTA.fullmatch(text):
+        return text
+    words = set(re.findall(r"[^\W\d_]+", _DIAGNOSTICS.sub(" ", text)))
+    if (words - _TERMS
             or re.search(r"[/\\@<>&]|(?:[0-9]+\.){3}[0-9]+", text)):
         return "详情已隐藏，请在本机核对记录"
     return escape(text)

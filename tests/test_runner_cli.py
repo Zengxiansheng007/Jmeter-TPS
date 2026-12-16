@@ -129,6 +129,28 @@ class RunnerCliTests(unittest.TestCase):
         entry = self.root / "output" / events[-1]["report"]
         self.assertNotIn(marker, entry.read_text(encoding="utf-8"))
 
+    def test_unknown_chinese_names_use_tree_ids_even_when_they_contain_known_words(self):
+        marker = "绝密标记张三"
+        self.source = self.root / f"{marker}列表.jmx"
+        source = local.local_jmx(self.port).replace("PRIVATE_MARKER", "分类查询")
+        self.source.write_text(source.replace('testname="查询"', f'testname="订单{marker}查询"'), encoding="utf-8")
+        args = self.plan_files()
+        checked, = self.invoke("inspect", self.source)
+        review, = self.invoke("plan", *args)
+        self.assertNotIn(marker, str((checked, review)))
+        first, second = review["plan"]["targets"]
+        self.assertEqual((first["name"], first["position"]), ("接口 T01", "/1/1/4"))
+        self.assertEqual(second["name"], "分类查询")
+        events = self.invoke("run", *args, "--approve", review["approval"],
+                             "--jmeter-home", self.root / "missing-engine", code=3)
+        self.assertNotIn(marker, str(events))
+        entry = self.root / "output" / events[-1]["report"]
+        self.assertNotIn(marker, entry.read_text(encoding="utf-8"))
+        self.assertTrue(entry.parent.name.startswith("脚本-"))
+        copy = entry.parent / "T01_接口T01/01_trial_1/plan.jmx"
+        self.assertIn(marker, copy.read_text(encoding="utf-8"))
+        self.assertEqual(self.requests, [])
+
     def test_unsafe_or_ambiguous_inputs_do_not_echo_values_or_overwrite_files(self):
         args = self.plan_files()
         original = self.source.read_bytes()

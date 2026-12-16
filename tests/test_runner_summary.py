@@ -187,6 +187,31 @@ class Report(unittest.TestCase):
         self.assertNotIn(marker, page.html)
         self.assertIn("T01_接口T01/01_coarse_20/report/index.html", page.links)
 
+    def test_unknown_chinese_fragments_are_hidden_in_diagnostics_and_links(self):
+        label = "绝密标记张三"
+        private = self.measure("coarse", 10, 1, label=label)
+        safe = self.measure("coarse", 20, 2, label="接口T01")
+        safe["reason"] = "请求成功，但业务断言失败，顾小宁"
+        item = target(name=label, reason="陈小可查询", notes=["李春华"], stages=[private, safe])
+        page = Page(render(self.batch, dict(status="running", targets=[item], reason="叶小舟")))
+        for private_text in (label, "顾小宁", "陈小可", "李春华", "叶小舟"):
+            self.assertNotIn(private_text, page.html)
+        self.assertIn("T01_接口T01/01_coarse_20/report/index.html", page.links)
+        self.assertIn("详情已隐藏", page.text)
+
+    def test_show_exact_numeric_quota_notes_without_allowing_path_fragments(self):
+        from exploration import next_step
+        stage = self.measure("coarse", 10, 400)
+        plan = dict(tiers=[10], limits=dict(coarse=3, fine=3, repeat=2, target_runs=8))
+        notes = next_step(plan, [stage])["notes"]
+        quota = "本接口正式执行 1/8 次。粗测 1/3，细测 0/3，复验 0/2。"
+        notes.extend([quota + "检查/记录", quota.replace("1/3", "3/1/3")])
+        item = target(status="running", stages=[stage], notes=notes)
+        page = Page(render(self.batch, dict(status="running", targets=[item])))
+        self.assertIn(quota, page.text)
+        self.assertNotIn("检查/记录", page.text)
+        self.assertNotIn("3/1/3", page.text)
+
     def test_same_named_batches_keep_relative_reports_and_never_emit_private_fields(self):
         marker = "SYNTHETIC_PRIVATE_MARKER"
         self.batch = self.batch.parent / f"{marker}_1130"

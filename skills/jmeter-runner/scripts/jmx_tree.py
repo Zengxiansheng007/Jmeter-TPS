@@ -57,13 +57,19 @@ def walk(nodes, ancestors=()):
         yield from walk(node.children, ancestors + (node,))
 
 
-PRIVATE_TEXT = re.compile("口令|密码|令牌|密钥|凭证|私密|账号|敏感|机密|隐私|保密|姓名|身份证|手机号|住址|银行卡号")
+_GENERIC_NAME = re.compile(
+    r"(?:查询|搜索|检索|列表|详情|分类|分页|筛选|排序|统计|汇总|读取|获取|查看|校验|检查|刷新|"
+    r"订单|商品|库存|图书|文章|主题|事项|通知|公告|首页|栏目|目录|菜单|内容|状态|记录|信息|"
+    r"接口|请求|服务|数据|脚本|本机|回环|模拟|示例|测试|压测|性能|批量|单|双|多|"
+    r"(?:PC|Web|App|H5|移动|桌面|客户)端)+"
+)
 
 
 def display_name(label, target_id):
-    if re.fullmatch(r"[\u4e00-\u9fff]{1,24}", label) and not PRIVATE_TEXT.search(label):
+    # A single unfamiliar fragment can be a person's name. Never publish a substring.
+    if len(label) <= 24 and _GENERIC_NAME.fullmatch(label):
         return label
-    return f"接口 {target_id}"
+    return f"接口 {target_id}" if target_id else "脚本"
 
 
 # JMeter deserializes disabled nodes too. Only this GUI component vocabulary and
