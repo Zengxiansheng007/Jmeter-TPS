@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 import re
 
-from jmx_http import endpoint
+from jmx_http import ConflictingDefaults, endpoint
 from jmx_tree import display_name, read_tree, unsupported, walk
 
 
@@ -60,9 +60,11 @@ class Scan:
         samplers = [pair for pair in active if pair[0].xml.tag == "HTTPSamplerProxy"]
         self.items = {f"T{i:02d}": pair for i, pair in enumerate(samplers, 1)}
         self.groups = [n for n, _ in active if n.xml.tag == "ThreadGroup"]
+        self.csv_inputs = [(n, parents) for n, parents in active if n.xml.tag == "CSVDataSet"]
+        self.csv_by_target = {}
         self.disabled = {
             "http": len(self.xml.findall(".//HTTPSamplerProxy")) - len(samplers),
-            "csv": len(self.xml.findall(".//CSVDataSet")) - sum(n.xml.tag == "CSVDataSet" for n, _ in active),
+            "csv": len(self.xml.findall(".//CSVDataSet")) - len(self.csv_inputs),
         }
         if not self.items:
             self.issues.append({"scope": "batch", "targets": [], "position": "/",
@@ -95,18 +97,36 @@ class Scan:
             if issue["scope"] == "batch" or set(selected).intersection(issue["targets"]):
                 raise ValueError(issue["position"] + " " + issue["reason"] + issue["action"])
 
+    def files_for(self, selected):
+        return {node: self.files[node] for key in selected for node in self.csv_by_target[key]}
+
     def _issue(self, key, node, reason, action, scope="target"):
         for issue in self.issues:
             if issue["position"] == node.position and issue["reason"] == reason:
                 if key not in issue["targets"]:
                     issue["targets"].append(key)
-                    if scope != "review":
+                    if scope != "review" and len(issue["targets"]) == len(self.items):
                         issue["scope"] = "batch"
                 return
         self.issues.append({"scope": scope, "targets": [key], "position": node.position,
                             "reason": reason, "action": action})
 
-    def _variables(self, key, request, applicable):
+    def _csv_dependencies(self, key, request, ancestors):
+        # CSVDataSet listens for thread iterations, even in sibling controllers.
+        # Only other samplers and thread groups are switched off in the copy.
+        for node, parents in self.csv_inputs:
+            if any(p not in ancestors and p is not request for p in parents
+                   if p.xml.tag in ("ThreadGroup", "HTTPSamplerProxy")):
+                continue
+            if (parents == ancestors[:1] or parents == (*ancestors, request)
+                    or (parents[:2] == ancestors[:2]
+                        and all(p.xml.tag == "GenericController" for p in parents[2:]))):
+                yield node
+            else:
+                self._issue(key, node, "无法确定 CSV 的执行范围。",
+                            "请核对 CSV 在测试计划、线程组或控制器中的位置后重检。", "batch")
+
+    def _variables(self, key, request, ancestors, applicable):
         available = set()
         for node in applicable:
             if node.xml.tag in ("Arguments", "TestPlan"):
@@ -114,24 +134,23 @@ class Scan:
                     name = arg.findtext("*[@name='Argument.name']")
                     if name:
                         available.add(name)
-        for node in applicable:
-            if node.xml.tag == "CSVDataSet":
-                try:
-                    if node not in self.files:
-                        self.files[node] = _csv_input(self.path.parent, node)
+        for node in self.csv_by_target[key]:
+            try:
+                if node not in self.files:
+                    self.files[node] = _csv_input(self.path.parent, node)
+                # A sibling controller may load its CSV after the HTTP request.
+                if any(node in parent.children for parent in (*ancestors, request)):
                     available.update(self.files[node][2])
-                except (OSError, ValueError, csv.Error, LookupError, StopIteration):
-                    self._issue(key, node, "CSV 文件缺失、不可读或没有可用数据。",
-                                "请核对脚本目录内的文件、编码、列名和数据行后重检。")
-                    return
-        assigned = set()
-        for node in [request, *reversed(applicable)]:
+            except (OSError, ValueError, csv.Error, LookupError, StopIteration):
+                self._issue(key, node, "CSV 文件缺失、不可读或没有可用数据。",
+                            "请核对脚本目录内的文件、编码、列名和数据行后重检。")
+                return
+        overrides = {p.get("name") for p in request.xml
+                     if p.text and p.get("name", "").startswith("HTTPSampler.")}
+        for node in [request, *applicable]:
             for prop in node.xml:
-                name = prop.get("name", "")
-                if name.startswith("HTTPSampler.") and prop.text:
-                    if name in assigned:
-                        continue
-                    assigned.add(name)
+                if node.xml.tag == "ConfigTestElement" and prop.get("name") in overrides:
+                    continue
                 references = re.findall(r"\$\{([^{}]+)\}", "".join(prop.itertext()))
                 if set(references) - available:
                     self._issue(key, node, "变量缺少有效来源或依赖其他请求。",
@@ -167,17 +186,23 @@ class Scan:
         # At each level, configs and assertions apply to all sibling samplers.
         applicable = [child for parent in (*ancestors, request) for child in parent.children
                       if child.xml.tag in ("HeaderManager", "ConfigTestElement", "JSONPathAssertion",
-                                           "CSVDataSet", "Arguments", "ResponseAssertion")]
+                                           "Arguments", "ResponseAssertion")]
+        self.csv_by_target[key] = list(self._csv_dependencies(key, request, ancestors))
+        applicable.extend(self.csv_by_target[key])
         applicable += [n for n in ancestors if n.xml.tag == "TestPlan"
                        and n.xml.find("*[@name='TestPlan.user_defined_variables']") is not None]
         label = request.xml.get("testname", "")
         if not label.strip() or label.strip().lower() == "total" or re.search(r"[\r\n]|\$\{", label):
             self._issue(key, request, "无法唯一匹配原生报告标签。", "请核对请求名，避开空值和 Total 后重检。")
         self._headers(key, applicable)
-        self._variables(key, request, applicable)
+        self._variables(key, request, ancestors, applicable)
         configs = [n for n in applicable if n.xml.tag == "ConfigTestElement"]
         try:
             method, self.origins[key] = endpoint(request, configs)
+        except ConflictingDefaults:
+            method = "待核实"
+            self._issue(key, request, "生效的 HTTP 请求默认值存在冲突。",
+                        "请统一默认值或在请求中明确填写冲突字段后重检。")
         except ValueError:
             method = "待核实"
             self._issue(key, request, "无法确定独立 HTTP(S) 请求的方法或目标环境。",
