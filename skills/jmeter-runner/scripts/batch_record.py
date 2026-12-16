@@ -64,7 +64,7 @@ class BatchRecord:
         if approval != view["approval"]:
             raise ValueError("请核对本批次计划并明确批准，已用的批准不能重复执行。")
         stem = Path(plan["source"]).stem
-        title = stem if stem == "PC端" or display_name(stem, "") == stem else "脚本"
+        title = display_name(stem, "")
         script = title + "-" + _hash(stem.encode())[:8]
         stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         self.path = Path(plan["output"]) / f"{script}-{stamp}-{approval[:12]}"

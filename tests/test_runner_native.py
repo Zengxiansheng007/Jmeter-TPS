@@ -110,6 +110,20 @@ class NativeStage(unittest.TestCase):
         self.assertEqual(assess(moved, LABEL, complete=True)["status"], "compliant")
         self.assertEqual(assess(self.stage, "其他", complete=True)["status"], "unknown")
 
+    def test_foreign_dashboard_stops_the_batch_even_with_a_malformed_or_empty_jtl(self):
+        self.report(samples=3)
+        path = self.jtl()
+        for body in (b"bad header\n", path.read_bytes().splitlines(keepends=True)[0], b""):
+            with self.subTest(bytes=len(body)):
+                path.write_bytes(body)
+                other = self.stage.parents[2] / uuid.uuid4().hex / "T01" / "01-coarse"
+                shutil.copytree(self.stage, other)
+                result = assess(other, LABEL, complete=True, require_summary=True)
+                self.assertEqual(result["scope"], "batch")
+                self.assertIn("批次", result["reason"])
+                self.assertIsNone(result["report"])
+                self.assertIsNone(result["tps"])
+
     def test_unmodified_external_dashboard_requires_explicit_provenance(self):
         self.report()
         index = self.stage / "report/index.html"
@@ -265,6 +279,33 @@ class NativeStage(unittest.TestCase):
         result = assess(self.stage, LABEL, complete=True)
         self.assertEqual(result["status"], "unknown")
         self.assertIn("JTL", result["reason"])
+
+    def test_matching_dashboard_and_truncated_jtl_cannot_override_the_engine_total(self):
+        jtl = self.jtl()
+        original = jtl.read_bytes()
+        marker = "INFO [tid=40] o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test\n"
+        summary = ("INFO [tid=40] o.a.j.r.Summariser: summary = 3 in 00:00:03 = 0.9/s "
+                   "Avg: 10 Min: 9 Max: 13 Err: 0 (0.00%)\n")
+        log = self.stage / "jmeter.log"
+        log.write_text(marker + summary, encoding="utf-8")
+        self.report(samples=3)
+        checked = assess(self.stage, LABEL, complete=True, require_summary=True)
+        self.assertEqual((checked["status"], checked["samples"], checked["tps"]), ("compliant", 3, "3.814"))
+        jtl.write_bytes(b"".join(original.splitlines(keepends=True)[:-1]))
+        self.report(samples=2)
+        for evidence in (marker + summary, marker):
+            with self.subTest(final=bool(summary in evidence)):
+                log.write_text(evidence, encoding="utf-8")
+                bad = assess(self.stage, LABEL, complete=True, require_summary=True)
+                self.assertEqual(bad["status"], "unknown")
+                self.assertIn("结束摘要", bad["reason"])
+                self.assertIsNone(bad["tps"])
+                self.assertIsNone(bad["samples"])
+        log.unlink()
+        self.assertEqual(assess(self.stage, LABEL, complete=True)["status"], "compliant")
+        self.assertEqual(assess(self.stage, LABEL, complete=True, require_summary=True)["status"], "unknown")
+        jtl.unlink()
+        self.assertEqual(assess(self.stage, LABEL, complete=True, require_summary=True)["status"], "unknown")
 
     def test_short_run_checks_the_final_summary_before_attempting_offline_generation(self):
         self.jtl()

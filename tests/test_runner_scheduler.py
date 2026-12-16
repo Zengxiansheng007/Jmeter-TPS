@@ -64,7 +64,9 @@ class Replay:
             + "".join(f"INFO [tid={i}] {worker}{event}查询 1-{i}\n"
                       for i in range(1, int(threads) + 1)
                       for event in ("Thread started: ", end, "Thread finished: "))
-            + "o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test\n", encoding="utf-8")
+            + "o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test\n"
+              "INFO [tid=40] o.a.j.r.Summariser: summary = 1 in 00:00:01 = 1.0/s "
+              "Avg: 9 Min: 9 Max: 9 Err: 0 (0.00%)\n", encoding="utf-8")
         (cwd / "result.jtl").write_text(
             "timeStamp,elapsed,label,responseCode,success\n1712345000000,9,查询,200,true\n", encoding="utf-8")
         self.stage = cwd
