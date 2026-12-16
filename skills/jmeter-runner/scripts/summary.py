@@ -11,6 +11,7 @@ import uuid
 
 from jmx_tree import display_name
 from metrics import REPEAT_MIN_PCT, dashboard_display, reproduced
+from report_time import valid_stamp
 from summary_plot import analysis, charts
 
 
@@ -217,6 +218,23 @@ def _verdict(stage, target):
     return _badge(state, verdict), "" if reason == verdict else reason
 
 
+def _observations(stage):
+    """A setting is not a measurement. Preserve native per-sample counts and timestamps."""
+    active = stage.get("active_threads")
+    observed = "—"
+    if isinstance(active, list) and active and all(type(n) is int and 0 <= n <= 2**31 - 1 for n in active):
+        observed = "、".join(map(str, active)) if len(active) <= 4 else f"{active[0]} … {active[-1]}"
+    seconds = stage.get("planned_duration")
+    duration = f"{seconds} 秒" if type(seconds) is int and seconds > 0 else "—"
+    if stage["phase"] == "trial":
+        duration = "单次"
+    start, end = stage.get("sample_start"), stage.get("sample_end")
+    if not (valid_stamp(start) and valid_stamp(end) and start <= end):
+        start = end = "—"
+    return (f'<td>{observed}</td><td>{duration}</td>'
+            f'<td class="stamp">{start}</td><td class="stamp">{end}</td>')
+
+
 def _stage_row(seq, stage, target):
     phase, href = _PHASE[stage["phase"]], stage["href"]
     if href:
@@ -230,7 +248,8 @@ def _stage_row(seq, stage, target):
     info = f'<small>{stage["materials"]}</small>' if stage["materials"] else ""
     verdict, reason = _verdict(stage, target)
     chosen = ' class="chosen"' if target["pair"] and stage in target["pair"] else ""
-    return (f'<tr{chosen}><th scope="row"><span>{seq:02}</span> {phase}</th><td>{stage["threads"]}</td>'
+    return (f'<tr{chosen}><th scope="row"><span>{seq:02}</span> {phase}</th>'
+            f'<td class="configured">{stage["threads"]}</td>{_observations(stage)}'
             f'{metrics}<td>{samples if samples is not None else "—"}</td>'
             f'<td class="reason">{verdict} {reason}{info}</td><td>{entry}</td></tr>')
 
@@ -265,9 +284,12 @@ def _detail(target):
         body = f"""<div class="bar"><h3>执行记录</h3><small>{warning}</small></div>
 <small class="hint">左右滑动查看完整表格</small>
 <div class="scroll" role="region" aria-label="{key} 执行记录" tabindex="0">
-<table><thead><tr><th>执行顺序</th><th>并发数</th><th>总 TPS</th>
+<table class="runs"><thead><tr><th>执行顺序</th><th class="configured">设置并发数</th>
+<th>实际活跃线程数</th><th>计划时长</th><th>采样开始时间</th><th>采样结束时间</th><th>总 TPS</th>
 <th>P95</th><th>错误率</th><th>样本数</th><th class="reason">判定与原因</th><th>报告</th></tr></thead>
-<tbody>{rows}</tbody></table></div>{_sources(target)}"""
+<tbody>{rows}</tbody></table></div>
+<p class="rule">设置并发数取本档线程组配置。实际活跃线程数列出采样时记录的 grpThreads，去重后超过四项仅列最低和最高观测值。
+采样起止取原生报告的本地时间，可能短于包含升压的计划时长。缺少记录时显示 —。</p>{_sources(target)}"""
     return (f'<section id="{key}">{title}{intro}{charts(target)}{analysis(target)}'
             f'{body}</section>')
 
@@ -284,6 +306,13 @@ def _page(batch, snapshot):
     executions = sum(len(t["stages"]) for t in targets)
     rows = "".join(_row(item) for item in targets)
     details = "".join(_detail(item) for item in targets)
+    plan = ""
+    if tiers:
+        plan = '<p class="plan">计划并发阶梯 <b>' + " → ".join(map(str, tiers)) + "</b>"
+        duration, ramp = snapshot.get("duration"), snapshot.get("ramp")
+        if type(duration) is int and type(ramp) is int and 0 <= ramp < duration:
+            plan += f"　每档 <b>{duration} 秒</b>（含升压 {ramp} 秒）"
+        plan += "</p>"
     reason = _reason(snapshot.get("reason"))
     notice = f'<p class="notice">{reason}</p>' if reason else ""
     batch_id = sha256(batch.name.encode()).hexdigest()[:10].upper()
@@ -300,12 +329,12 @@ def _page(batch, snapshot):
 <div class="bar"><b class="brand">JMeter Runner</b><small>批次 {batch_id}　·　更新于 {updated}</small></div>
 <div class="bar"><h1>接口压测报告 {_badge(state, status)}</h1>
 <p class="counts"><b>{len(targets)}</b> 个接口　<b>{passed}</b> 项复验通过　<b>{executions}</b> 次执行</p></div>
-{notice}</header>
+{plan}{notice}</header>
 <small class="hint">左右滑动查看完整表格</small>
 <div class="scroll" role="region" aria-label="接口结论汇总" tabindex="0">
 <table class="overview"><thead><tr><th>接口</th><th>入选并发数</th><th>首次总 TPS</th><th>复验总 TPS</th>
 <th>复验 P95</th><th>复验错误率</th><th class="reason">状态与原因</th></tr></thead><tbody>{rows}</tbody></table></div>
-<p class="rule">最高合规实测 TPS 取入选档的首次总 TPS。两次均合规且复验总 TPS 不低于首次的 {REPEAT_MIN_PCT}% 才通过。</p>
+<p class="rule">入选并发数是通过复验的候选档设置值。最高合规实测 TPS 取入选档的首次总 TPS。两次均合规且复验总 TPS 不低于首次的 {REPEAT_MIN_PCT}% 才通过。</p>
 {details}
 <footer>仅覆盖本批次已测档位。总 TPS 包含成功与失败请求，试跑不参与排名。
 分享汇总前请检查接口名、链接和错误详情，移除敏感信息。原生报告、脚本、采样记录和日志等原始材料仅留本机。</footer>

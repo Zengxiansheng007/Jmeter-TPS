@@ -179,7 +179,13 @@ class ExecutorTests(unittest.TestCase):
         trial = run("T01", "trial", 1, deadline=time.monotonic() + 25)
         self.assertEqual(trial["status"], "passed", trial)
         self.assertEqual(trial["samples"], 1)
+        self.assertEqual(trial["active_threads"], [1])
+        self.assertIsNone(trial["planned_duration"])
         self.assertEqual(trial["directory"], "T01_查询/01_trial_1")
+        index = (self.batch / trial["directory"] / trial["report"]).read_text(encoding="utf-8")
+        for key in ("sample_start", "sample_end"):
+            self.assertRegex(trial[key], r"^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3}$")
+            self.assertIn(f'<td>"{trial[key]}"</td>', index)
         self.assertEqual(trial["missing"], [])
         self.assertEqual(trial["report"], "report/index.html")
         (event,) = self.requests
@@ -226,7 +232,8 @@ class ExecutorTests(unittest.TestCase):
 
     @requires_jmeter
     def test_formal_and_repeat_are_independent_full_runs_of_only_the_approved_target(self):
-        plan = self.plan(self.listen(), selected=["T01", "T02"], repeatable=["T01", "T02"])
+        # Leave room for thread ramp and HTTP client startup before checking >1 s of traffic.
+        plan = self.plan(self.listen(), selected=["T01", "T02"], repeatable=["T01", "T02"], duration=3)
         original = self.source.read_bytes()
         run = Execution(plan, plan["digest"], self.batch).run
         self.assertEqual(run("T01", "trial", 1)["status"], "passed")
@@ -237,13 +244,16 @@ class ExecutorTests(unittest.TestCase):
             stage = run("T01", phase, 2, on_summary=lines.append, deadline=time.monotonic() + 25)
             self.assertTrue(any(line.startswith("summary ") for line in lines))
             self.assertEqual(stage["status"], "compliant", stage)
+            self.assertEqual(stage["planned_duration"], 3)
+            self.assertTrue(stage["active_threads"])
+            self.assertTrue(stage["sample_start"] <= stage["sample_end"])
             self.assertNotEqual(stage["directory"], previous)
             previous = stage["directory"]
             directory = self.batch / stage["directory"]
             tree = ET.parse(directory / "plan.jmx")
             self.assertEqual(tree.findtext(".//*[@name='ThreadGroup.num_threads']"), "2")
             self.assertEqual(tree.findtext(".//*[@name='ThreadGroup.ramp_time']"), "1")
-            self.assertEqual(tree.findtext(".//*[@name='ThreadGroup.duration']"), "2")
+            self.assertEqual(tree.findtext(".//*[@name='ThreadGroup.duration']"), "3")
             events = self.requests[before:]
             self.assertGreater((events[-1][2] - events[0][2]).total_seconds(), 1)
             self.assertEqual({r[:2] for r in events}, {("GET", "/read/item")})

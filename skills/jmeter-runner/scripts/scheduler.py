@@ -104,6 +104,7 @@ class _Batch:
         self.start = time.monotonic()
         self.end = self.start + self.remaining["batch_seconds"]
         self.snapshot = dict(status="running", reason="准备试跑。", tiers=self.plan["tiers"],
+                             duration=self.plan["duration"], ramp=self.plan["ramp"],
                              targets=targets, remaining=self.remaining, spent=self.spent, current=None)
 
     def publish(self, event):

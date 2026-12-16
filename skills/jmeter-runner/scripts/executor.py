@@ -85,6 +85,7 @@ class Execution:
         directory.mkdir(parents=True)
         stage = {
             "directory": directory.relative_to(self._batch).as_posix(),
+            "planned_duration": None if trial else plan["duration"],
             "phase": phase, "threads": threads, "scope": "batch", "status": "unknown",
             "reason": "JMeter 启动失败", "report": None, "tps": None, "p95_ms": None,
             "error_pct": None, "samples": None, "approved_at": self._approved_at,

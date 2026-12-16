@@ -7,7 +7,7 @@ body {
   margin:0; color:var(--ink); background:#f4f7fa; font:14px/1.6 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
   font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
 }
-main {max-width:1272px; margin:auto; padding:24px 32px 48px}
+main {max-width:1460px; margin:auto; padding:24px 32px 48px}
 h1,h2,h3,p,figure {margin:0}
 h1,h2,.bar,.legend,.brand,.legend span {display:flex; align-items:center; flex-wrap:wrap}
 .bar {justify-content:space-between; gap:6px 16px}
@@ -89,6 +89,18 @@ polyline {stroke:var(--teal); stroke-width:2.5; fill:none}
 .analysis {padding-left:15px; border-left:3px solid #a0cfc9; color:#3d546a; line-height:1.8; margin:0 0 20px}
 .analysis strong {color:var(--ink); margin-right:16px}
 section .scroll {margin-top:9px}
+.plan {color:var(--muted); margin:0 0 12px}
+.plan b {color:var(--ink)}
+.runs th,.runs td {padding:9px 8px}
+.runs .configured {text-align:center; background:#eaf3fe; color:#0c4d82; font-weight:650}
+.runs .stamp {white-space:normal; min-width:116px; max-width:132px; overflow-wrap:normal; font-size:13px}
+.runs .reason {min-width:124px; max-width:180px}
+.runs .state {white-space:nowrap}
+.runs th:first-child {padding-left:13px}
+.runs td:last-child {padding-right:13px}
+@media (max-width:1240px) {
+  section .hint {display:block; text-align:right; margin:4px 0}
+}
 details {margin-top:12px; font-size:13px}
 summary {width:fit-content; font-weight:600}
 ul:empty {display:none}
@@ -128,7 +140,10 @@ li {margin:5px 0}
   figure,tr,.analysis {break-inside:avoid}
   body {background:white; font-size:11px; print-color-adjust:exact}
   .scroll {overflow:visible}
+  .runs th,.runs td {padding:4px; font-size:10px}
+  .runs .stamp {min-width:76px; font-size:10px}
+  .runs .reason {min-width:80px}
   th,td,.overview tbody th,.overview td {padding:4px 8px}
-  .hint,.legend small,section .bar a {display:none}
+  .hint,section .hint,.legend small,section .bar a {display:none}
   a {text-decoration:none}
 }

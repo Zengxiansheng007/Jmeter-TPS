@@ -108,6 +108,8 @@ def evaluate(directory, label, stage, *, ramp, thresholds, home, deadline):
         return
     # Trials use request + assertion success, independent of formal latency and sample thresholds.
     stage.update(report=result["report"], samples=result["samples"])
+    for field in ("sample_start", "sample_end", "active_threads"):
+        stage[field] = result.get(field)
     if result["status"] not in ("compliant", "over") or result["samples"] != 1:
         stage.update(reason="试跑证据无法核实。" + result["reason"])
     elif not re.fullmatch(r"2[0-9]{2}", row["responseCode"]):

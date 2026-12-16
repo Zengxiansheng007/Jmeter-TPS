@@ -1,5 +1,6 @@
 """Runner issue 13. Exercise the public stage reader against local JMeter artifacts."""
 
+from datetime import datetime
 import json
 import os
 from pathlib import Path
@@ -63,6 +64,35 @@ class NativeStage(unittest.TestCase):
         lower = assess(self.stage, LABEL, complete=True)
         self.assertEqual((lower["tps"], lower["display"]["tps"]), ("3.806", "3.81"))
         json.dumps(result)
+
+    def test_report_period_and_thread_observations_are_native_not_inferred(self):
+        self.report(samples=3)
+        path = self.stage / "report/index.html"
+        page = path.read_text(encoding="utf-8")
+        begin, end = "2001-02-03 09:07:01.125", "2001-02-03 09:07:13.250"
+        page += (f'<tr><td>Start Time</td><td>"{begin}"</td></tr>'
+                 f'<tr><td>End Time</td><td>"{end}"</td></tr>')
+        path.write_text(page, encoding="utf-8")
+        jtl = self.stage / "result.jtl"
+        rows = ("timeStamp,elapsed,label,responseCode,success,grpThreads,allThreads\n"
+                f"{begin},125,查询,200,true,1,8\n"
+                "2001-02-03 09:07:02.000,100,查询,200,true,3,9\n"
+                "2001-02-03 09:07:12.500,750,查询,200,true,1,8\n")
+        jtl.write_text(rows, encoding="utf-8")
+        result = assess(self.stage, LABEL, complete=True)
+        self.assertEqual(result["status"], "compliant", result)
+        self.assertEqual((result["sample_start"], result["sample_end"]), (begin, end))
+        self.assertEqual(result["active_threads"], [1, 3])
+        self.assertEqual((result["tps"], result["p95_ms"]), ("3.814", "2500"))
+
+        path.write_text(page.replace(begin, "71").replace(end, "713"), encoding="utf-8")
+        jtl.write_text(rows.replace("grpThreads", "unused"), encoding="utf-8")
+        legacy = assess(self.stage, LABEL, complete=True)
+        self.assertEqual(legacy["status"], "compliant")
+        for field in ("sample_start", "sample_end", "active_threads"):
+            self.assertIsNone(legacy.get(field))
+        jtl.write_text(rows.replace("09:07:02.000", "09:07:66.000"), encoding="utf-8")
+        self.assertEqual(assess(self.stage, LABEL, complete=True)["status"], "unknown")
 
     def test_only_effective_thresholds_apply_to_original_values(self):
         self.report(error=0.501)
@@ -342,9 +372,19 @@ class NativeStage(unittest.TestCase):
             self.assertEqual(result["report"], "report-recovered/index.html")
             index = self.stage / result["report"]
             self.assertTrue(index.is_file())
+            self.assertFalse((self.stage / ".recovery/result.jtl").exists())
+            # The first sample finishes last; JMeter, not CSV row order, owns both bounds.
+            start = datetime.fromtimestamp(1735000000).strftime("%Y-%m-%d %H:%M:%S.000")
+            end = datetime.fromtimestamp(1735000002).strftime("%Y-%m-%d %H:%M:%S.500")
+            for page in [index, *index.parent.glob("content/pages/*.html")]:
+                body = page.read_text(encoding="utf-8")
+                for stamp in (start, end):
+                    self.assertIn(f'<td>"{stamp}"</td>', body, page.name)
             self.assertFalse(any((self.stage / "report").iterdir()))
             stats = index.with_name("statistics.json")
             row = json.loads(stats.read_text(encoding="utf-8"))[LABEL]
+            self.assertEqual((result["sample_start"], result["sample_end"]), (start, end))
+            self.assertEqual(result["active_threads"], [2])
             self.assertEqual(row["sampleCount"], 3)
             self.assertEqual(row["errorCount"], 1)
             self.assertEqual(result["samples"], 3)
@@ -358,6 +398,25 @@ class NativeStage(unittest.TestCase):
             self.assertEqual({f: f.read_bytes() for f in originals}, originals)
             with self.assertRaises(BlockingIOError):
                 receiver.accept()
+
+    @unittest.skipUnless(os.environ.get("JAVA_HOME") and
+                         (os.environ.get("JMETER_HOME") or shutil.which("jmeter")),
+                         "offline JMeter 5.6.3 and a JDK required")
+    def test_formatted_jtl_offline_recovery_keeps_quoted_multiline_errors(self):
+        jtl = self.jtl()
+        content = jtl.read_text(encoding="utf-8").replace("false,error,", 'false,"line one,\nline two",')
+        for epoch, stamp in [("1735000000000", "2001-02-03 09:07:01.125"),
+                             ("1735000000100", "2001-02-03 09:07:01.225"),
+                             ("1735000001100", "2001-02-03 09:07:02.225")]:
+            content = content.replace(epoch, stamp)
+        jtl.write_text(content, encoding="utf-8")
+        raw = jtl.read_bytes()
+        result = assess(self.stage, LABEL, complete=True)
+        self.assertEqual(result["status"], "over", result)
+        self.assertEqual(result["sample_start"], "2001-02-03 09:07:01.125")
+        self.assertEqual(result["sample_end"], "2001-02-03 09:07:03.625")
+        self.assertEqual(result["samples"], 3)
+        self.assertEqual(raw, jtl.read_bytes())
 
     def test_failed_generation_retains_private_evidence_and_pauses(self):
         path = self.jtl()

@@ -83,6 +83,43 @@ class Report(unittest.TestCase):
             result.update(status="passed", reason="业务断言通过")
         return dict(result, phase=phase, threads=threads, directory=path.relative_to(self.batch).as_posix())
 
+    def test_configured_active_and_selected_threads_and_native_window_are_distinct(self):
+        stages = [self.measure("trial", 1, 1), self.measure("coarse", 2, 1),
+                  self.measure("coarse", 3, 2), self.measure("repeat", 3, 2)]
+        trial, low, high, repeat = stages
+        trial.update(active_threads=[1])
+        high.update(active_threads=[1, 2], planned_duration=30, sample_start="2001-02-03 09:07:01.125",
+                    sample_end="2001-02-03 09:07:13.250", started_at="2001-02-03T01:06:59Z")
+        repeat.update(active_threads=[2, 3], planned_duration=30)
+        item = target(status="passed", winner=3, stages=stages)
+        page = Page(render(self.batch, dict(status="completed", tiers=[1, 2, 3], duration=30, ramp=3,
+                                            targets=[item])))
+        self.assertIn("1 → 2 → 3", page.text)
+        self.assertIn("含升压 3 秒", page.text)
+        top = dict(zip(page.rows[0], page.rows[1], strict=True))
+        self.assertEqual(top["入选并发数"], "3")
+        self.assertIn("设置并发数", page.rows[2])
+        records = [dict(zip(page.rows[2], row, strict=True)) for row in page.rows[3:]]
+        self.assertEqual([row["设置并发数"] for row in records], ["1", "2", "3", "3"])
+        self.assertEqual([row["实际活跃线程数"] for row in records], ["1", "—", "1、2", "2、3"])
+        self.assertEqual([row["计划时长"] for row in records], ["单次", "—", "30 秒", "30 秒"])
+        self.assertEqual(records[2]["采样开始时间"], high["sample_start"])
+        self.assertEqual(records[2]["采样结束时间"], high["sample_end"])
+        self.assertNotIn("01:06:59", page.html)
+        self.assertIn("grpThreads", page.text)
+
+    def test_untrusted_missing_or_partial_sampling_evidence_stays_blank(self):
+        stage = self.measure("coarse", 10, 100)
+        stage.update(active_threads=[1, "<secret>"], planned_duration="<secret>",
+                     sample_start="2001-02-03 09:07:01.125", sample_end="<secret>")
+        item = target(status="running", stages=[stage])
+        page = Page(render(self.batch, dict(status="running", targets=[item])))
+        self.assertNotIn("secret", page.html)
+        record = dict(zip(page.rows[2], page.rows[3], strict=True))
+        for field in ("实际活跃线程数", "计划时长", "采样开始时间", "采样结束时间"):
+            self.assertEqual(record[field], "—")
+        self.assertEqual(record["设置并发数"], "10")
+
     def test_batch_entry_exists_at_start_and_retains_last_complete_update(self):
         item = target()
         batch = dict(status="running", reason="", targets=[item])
@@ -127,10 +164,10 @@ class Report(unittest.TestCase):
         self.assertIn("复验通过", page.rows[8][-2])
         self.assertIn("暂停", page.rows[2][-1])
         self.assertIn("离线恢复", page.text)
-        self.assertEqual(page.rows[4][5], "1")
+        self.assertEqual(page.rows[4][page.rows[3].index("样本数")], "1")
         for row, phase in zip(page.rows[4:9], ("试跑", "粗测", "粗测", "复验", "复验"), strict=True):
             self.assertIn(phase, row[0])
-        self.assertEqual([row[1:3] for row in page.rows[4:9]],
+        self.assertEqual([[row[1], row[page.rows[3].index("总 TPS")]] for row in page.rows[4:9]],
                          [["1", "1.00"], ["100", "400.00"], ["150", "400.00"],
                           ["150", "310.00"], ["100", "390.00"]])
         reports = [href for href in page.links if not href.startswith("#")]
@@ -165,7 +202,7 @@ class Report(unittest.TestCase):
         self.assertIn("原生报告", page.text)
         self.assertNotIn("example-private-marker", page.html)
         self.assertFalse(any(link for link in page.links if not link.startswith("#")))
-        self.assertEqual(page.rows[-1][2:6], ["—"] * 4)
+        self.assertEqual(page.rows[-1][-6:-2], ["—"] * 4)
         for status, expected in (("skipped", "未执行"), ("unverified", "未复验"),
                                  ("failed", "复验失败"), ("stopped", "中止"),
                                  ("unknown", "不可判定")):
@@ -176,7 +213,7 @@ class Report(unittest.TestCase):
         item.update(status="failed", stages=[stage], reason="试跑无效")
         page = Page(render(self.batch, batch))
         self.assertIn("试跑失败", page.rows[1][-1])
-        self.assertEqual(page.rows[-1][2:6], ["—", "—", "—", "0"])
+        self.assertEqual(page.rows[-1][-6:-2], ["—", "—", "—", "0"])
 
     def test_chinese_private_marker_never_appears_in_names_or_report_links(self):
         marker = "隐私标记张三"

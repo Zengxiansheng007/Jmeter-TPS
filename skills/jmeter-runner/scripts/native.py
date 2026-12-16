@@ -13,6 +13,7 @@ import time
 from jmeter_cli import launcher, report_title
 from metrics import dashboard_display
 from protection import confirms_jtl
+from report_time import check_timestamp, recovery_input, sample_period
 
 
 def _unique(pairs):
@@ -41,17 +42,24 @@ def _check_jtl(path, label):
             if not required.issubset(fields) or len(set(fields)) != len(fields):
                 raise ValueError
             count = 0
+            active = set() if "grpThreads" in fields else None
             for count, row in enumerate(rows, 1):
                 sample = dict(zip(fields, row, strict=True))
                 if sample["label"] != label:
                     return _exclude("invalid", "JTL 混入其他目标，暂停整批", scope="batch")
-                if (sample["success"] not in ("true", "false") or not sample["elapsed"].isdecimal()
-                        or not sample["timeStamp"].isdecimal()):
+                if sample["success"] not in ("true", "false") or not sample["elapsed"].isdecimal():
                     raise ValueError
+                check_timestamp(sample["timeStamp"])
+                if active is not None:
+                    raw = sample["grpThreads"]
+                    if re.fullmatch(r"[0-9]{1,10}", raw):
+                        active.add(int(raw))
+                    else:
+                        active = None
             if not count:
                 return _exclude("invalid", "JTL 零样本，排除本档")
-            return count
-    except (OSError, ValueError, csv.Error):
+            return count, sorted(active) if active else None
+    except (OSError, ValueError, OverflowError, csv.Error):
         return _exclude("unknown", "同档 JTL 缺失、不完整或格式不符，暂停该接口")
 
 
@@ -90,15 +98,16 @@ def _generate(stage, label, output, config, home, timeout):
     command = launcher(stage, label, jmeter_home=home, percentiles=config,
                        timeout=min(timeout, 30), scratch=scratch)
     generated = scratch / "dashboard"
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError
-    with (scratch / "console.log").open("xb") as console:
-        subprocess.run(
-            command + ["-g", str(stage / "result.jtl"), "-o", str(generated), "-j", "jmeter.log"],
-            cwd=scratch, stdout=console, stderr=subprocess.STDOUT, check=True, timeout=remaining,
-        )
-    generated.rename(output)
+    with recovery_input(stage / "result.jtl", scratch, deadline) as source:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError
+        with (scratch / "console.log").open("xb") as console:
+            subprocess.run(
+                command + ["-g", str(source), "-o", str(generated), "-j", "jmeter.log"],
+                cwd=scratch, stdout=console, stderr=subprocess.STDOUT, check=True, timeout=remaining,
+            )
+        generated.rename(output)
 
 
 def assess(stage, label, *, complete, p95_ms=2500, error_pct=0.5, min_samples=None,
@@ -138,9 +147,13 @@ def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout,
         return _exclude("unknown", "无法确认本档执行完整，暂停该接口", entry)
     jtl = stage / "result.jtl"
     existing = report.exists()
-    rows = None
+    rows, active = None, None
     if require_summary or jtl.exists() or not existing:
-        rows = _check_jtl(jtl, label)
+        checked = _check_jtl(jtl, label)
+        if isinstance(checked, dict):
+            rows = checked
+        else:
+            rows, active = checked
         # A local CSV fault must not conceal a foreign batch or mixed dashboard.
         if isinstance(rows, dict) and (rows["scope"] == "batch" or not existing):
             return rows
@@ -149,7 +162,7 @@ def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout,
             return _exclude("unknown", "无法用结束摘要核实 JTL 完整性，保留本档材料并暂停该接口")
         try:
             _generate(stage, label, report, percentiles, jmeter_home, timeout)
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, OverflowError, csv.Error, subprocess.SubprocessError):
             return _exclude("unknown", "JMeter 离线生成失败，请核对引擎与完整 JTL。保留原材料并暂停该接口")
         if (report / "index.html").is_file():
             entry = f"{report.name}/index.html"
@@ -187,7 +200,11 @@ def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout,
     # A dashboard generated from a truncated JTL will agree with its truncated input.
     if existing and rows is not None and not confirms_jtl(stage, rows, required=require_summary):
         return _exclude("unknown", "无法用结束摘要核实 JTL 完整性，保留本档材料并暂停该接口", entry)
-    return _judge(stats[label], data, column, entry, *thresholds)
+    result = _judge(stats[label], data, column, entry, *thresholds)
+    if result["status"] in ("compliant", "over"):
+        start, end = sample_period(index)
+        result.update(sample_start=start, sample_end=end, active_threads=active)
+    return result
 
 
 def _judge(row, data, column, entry, p95_ms, error_pct, min_samples):

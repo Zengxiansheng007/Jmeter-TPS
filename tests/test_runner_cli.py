@@ -5,6 +5,7 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import runpy
 import shutil
 import subprocess
 import sys
@@ -65,6 +66,14 @@ class RunnerCliTests(unittest.TestCase):
         self.assertFalse(first["eligible"])
         self.assertTrue(second["eligible"])
         self.assertNotIn("ConstantTimer", [d["kind"] for d in second["dependencies"]])
+        self.assertEqual(self.requests, [])
+
+    def test_offline_cli_keeps_unicode_when_stdout_is_already_a_text_sink(self):
+        with patch.object(sys, "argv", [CLI[-1], "inspect", str(self.source)]), redirect_stdout(StringIO()) as out:
+            with self.assertRaises(SystemExit) as done:
+                runpy.run_path(CLI[-1], run_name="__main__")
+        self.assertEqual(done.exception.code, 0)
+        self.assertIn("离线检查", json.loads(out.getvalue())["message"])
         self.assertEqual(self.requests, [])
 
     def test_offline_intents_stop_after_explaining_the_next_step(self):
