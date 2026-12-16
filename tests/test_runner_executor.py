@@ -13,6 +13,7 @@ import threading
 import time
 import tempfile
 import unittest
+import uuid
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
@@ -108,9 +109,9 @@ class ExecutorTests(unittest.TestCase):
         return server.server_port
 
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        root = Path(temp.name).resolve()
+        root = Path(tempfile.gettempdir()) / uuid.uuid4().hex
+        root.mkdir()
+        self.addCleanup(shutil.rmtree, root)
         self.source = root / "local.jmx"
         self.data = root / "values.csv"
         self.data.write_text("item\n", encoding="utf-8")
