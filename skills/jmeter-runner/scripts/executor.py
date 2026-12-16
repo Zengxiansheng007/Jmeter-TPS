@@ -28,8 +28,6 @@ def _save(directory, stage):
     artifacts = ["plan.jmx", "result.jtl", "jmeter.log", report / "index.html", report / "statistics.json",
                  report / "content/js/dashboard.js"]
     stage["missing"] = [Path(f).as_posix() for f in artifacts if not (directory / f).is_file()]
-    if stage["missing"]:
-        stage["reason"] += "。缺少 " + "、".join(stage["missing"])
     with (directory / "stage.json").open("x", encoding="utf-8") as record:
         json.dump(stage, record, ensure_ascii=False, indent=2)
     return stage

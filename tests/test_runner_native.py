@@ -243,6 +243,45 @@ class NativeStage(unittest.TestCase):
                 self.assertIn(why, result["reason"])
                 self.assertFalse((self.stage / "report-recovered").exists())
 
+    def test_complete_csv_rows_cannot_disguise_a_truncated_jtl_during_recovery(self):
+        path = self.jtl()
+        path.write_bytes(b"".join(path.read_bytes().splitlines(keepends=True)[:-1]))
+        marker = "INFO [tid=40] o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test\n"
+        summary = ("INFO [tid=40] o.a.j.r.Summariser: summary = 3 in 00:00:03 = 0.9/s "
+                   "Avg: 10 Min: 9 Max: 13 Err: 0 (0.00%)\n")
+        plus = summary.replace("summary =", "summary +")
+        for log in ("summary = 3 in 3s = 0.9/s", marker + summary, marker + plus, marker, summary + marker,
+                    plus + marker + plus.replace("3 in", "2 in")):
+            with self.subTest(log=log):
+                (self.stage / "jmeter.log").write_text(log, encoding="utf-8")
+                result = assess(self.stage, LABEL, complete=True, jmeter_home=self.stage / "no-engine")
+                self.assertIn("完整", result["reason"])
+                self.assertNotIn("生成失败", result["reason"])
+                self.assertEqual(result["status"], "unknown")
+                self.assertIsNone(result["samples"])
+                self.assertIsNone(result["tps"])
+                self.assertFalse((self.stage / "report-recovered").exists())
+        self.report(samples=3)
+        result = assess(self.stage, LABEL, complete=True)
+        self.assertEqual(result["status"], "unknown")
+        self.assertIn("JTL", result["reason"])
+
+    def test_short_run_checks_the_final_summary_before_attempting_offline_generation(self):
+        self.jtl()
+        marker = "INFO [tid=40] o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test\n"
+        summary = "summary + 3 in 00:00:03 = 0.9/s Avg: 10 Min: 9 Max: 13 Err: 0 (0.00%)\n"
+        log = self.stage / "jmeter.log"
+        console = self.stage / "console.log"
+        for sign in ("+", "="):
+            final = summary.replace("+", sign)
+            log.write_text(marker + "INFO [tid=40] o.a.j.r.Summariser: " + final, encoding="utf-8")
+            result = assess(self.stage, LABEL, complete=True, jmeter_home=self.stage / "no-engine")
+            self.assertIn("生成失败", result["reason"])
+        log.write_text(marker, encoding="utf-8")
+        console.write_text(summary + "... end of run\n", encoding="utf-8")
+        result = assess(self.stage, LABEL, complete=True, jmeter_home=self.stage / "no-engine")
+        self.assertIn("生成失败", result["reason"])
+
     @unittest.skipUnless(os.environ.get("JAVA_HOME") and
                          (os.environ.get("JMETER_HOME") or shutil.which("jmeter")),
                          "offline JMeter 5.6.3 and a JDK required")

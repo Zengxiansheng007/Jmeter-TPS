@@ -2,15 +2,15 @@
 
 from contextlib import suppress
 from datetime import datetime
-from decimal import Decimal, ROUND_HALF_UP, localcontext
-from fractions import Fraction
+from decimal import Decimal
 from hashlib import sha256
 from html import escape
 from pathlib import Path
 import re
 import uuid
 
-from jmx_tree import display_name
+from jmx_tree import PRIVATE_TEXT, display_name
+from metrics import REPEAT_MIN_PCT, dashboard_display, reproduced
 from summary_plot import analysis, charts
 
 
@@ -37,7 +37,7 @@ def _reason(text):
     if not text:
         return ""
     words = set(re.findall("[A-Za-z]+", text))
-    if (words - _TERMS or re.search("口令|密码|令牌|密钥|凭证|私密|账号|敏感|机密|隐私", text)
+    if (words - _TERMS or PRIVATE_TEXT.search(text)
             or re.search(r"[/\\@<>&]|(?:[0-9]+\.){3}[0-9]+", text)):
         return "详情已隐藏，请在本机核对记录"
     return escape(text)
@@ -56,13 +56,6 @@ def _number(value):
     return number
 
 
-def _display(value):
-    # Same binary64 and toFixed(2) convention as the native dashboard.
-    with localcontext() as ctx:
-        ctx.prec = 315
-        return str(Decimal.from_float(float(value)).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-
-
 def _local_file(path):
     try:
         return path.is_file() and path.resolve() == path
@@ -77,13 +70,25 @@ def _evidence(batch, target, stage):
     if not re.fullmatch(rf"(?:[0-9]+_)?{key}(?:_{name})?/[0-9]+_{stage['phase']}_{stage['threads']}", directory):
         return dict(href=None, materials="未能确认本档目录，缺少可核对的原生报告")
     report = stage.get("report")
-    if report in ("report/index.html", "report-recovered/index.html") and _local_file(batch / directory / report):
-        return dict(href=f"{directory}/{report}", materials="")
-    have, missing = [], ["可核对的原生报告"]
+    path = batch / directory
+    href = None
+    have, missing = [], []
+    if report in ("report/index.html", "report-recovered/index.html") and _local_file(path / report):
+        href = f"{directory}/{report}"
+        have.append("报告首页")
+        for filename in ("statistics.json", "content/js/dashboard.js"):
+            if not _local_file((path / report).parent / filename):
+                missing.append(Path(filename).name)
+        if not missing and not stage.get("missing"):
+            return dict(href=href, materials="")
+    else:
+        missing.append("可核对的原生报告")
     for filename in ("plan.jmx", "result.jtl", "jmeter.log", "console.log"):
-        (have if _local_file(batch / directory / filename) else missing).append(filename)
+        (have if _local_file(path / filename) else missing).append(filename)
     materials = ("已保留 " + "、".join(have) + "。") if have else ""
-    return dict(href=None, materials=materials + "缺少 " + "、".join(missing))
+    if missing:
+        materials += "缺少 " + "、".join(missing)
+    return dict(href=href, materials=materials)
 
 
 def _record(batch, target, stage):
@@ -98,7 +103,7 @@ def _record(batch, target, stage):
             values[metric] = _number(stage[metric])
             text = stage.get("display", {}).get(metric)
             if not isinstance(text, str) or not re.fullmatch(r"[0-9]+\.[0-9]{2}", text):
-                text = _display(values[metric])
+                text = dashboard_display(values[metric])
             display[metric] = text
     entry = dict(stage, **values, **_evidence(batch, target, stage),
                  display=display, reason=_reason(stage.get("reason")))
@@ -108,17 +113,13 @@ def _record(batch, target, stage):
     return entry
 
 
-def _reproduced(first, repeat):
-    return Fraction(repeat["tps"]) * 10 >= Fraction(first["tps"]) * 9
-
-
 def _pair(target):
     """Never promote a candidate. Reject a claimed winner without both valid readings."""
     if target["status"] != "passed":
         return None
     pair = [s for s in target["stages"] if s["threads"] == target["winner"] and s["phase"] != "trial"]
     if (len(pair) == 2 and pair[0]["phase"] in ("coarse", "fine") and pair[1]["phase"] == "repeat"
-            and all(s["status"] == "compliant" for s in pair) and _reproduced(*pair)):
+            and all(s["status"] == "compliant" for s in pair) and reproduced(pair[0]["tps"], pair[1]["tps"])):
         return pair
     target.update(winner=None, status="unknown", reason="缺少可核对的同档通过记录")
 
@@ -185,8 +186,8 @@ def _verdict(stage, target):
     if phase == "repeat" and state == "compliant":
         first = next((s for s in target["stages"] if s["phase"] in ("coarse", "fine")
                       and s["threads"] == stage["threads"]), None)
-        if first and first.get("tps") is not None and not _reproduced(first, stage):
-            return _badge("failed", "复验失败"), "总 TPS 低于首次的 90%"
+        if first and first.get("tps") is not None and not reproduced(first["tps"], stage["tps"]):
+            return _badge("failed", "复验失败"), f"总 TPS 低于首次的 {REPEAT_MIN_PCT}%"
         if stage["threads"] == target["winner"]:
             return _badge("passed", "复验通过"), ""
     if phase == "repeat" and state == "over":
@@ -282,9 +283,10 @@ def _page(batch, snapshot):
 <div class="scroll" role="region" aria-label="接口结论汇总" tabindex="0">
 <table class="overview"><thead><tr><th>接口</th><th>入选并发数</th><th>首次总 TPS</th><th>复验总 TPS</th>
 <th>复验 P95</th><th>复验错误率</th><th class="reason">状态与原因</th></tr></thead><tbody>{rows}</tbody></table></div>
-<p class="rule">最高合规实测 TPS 取入选档的首次总 TPS。两次均合规且复验总 TPS 不低于首次的 90% 才通过。</p>
+<p class="rule">最高合规实测 TPS 取入选档的首次总 TPS。两次均合规且复验总 TPS 不低于首次的 {REPEAT_MIN_PCT}% 才通过。</p>
 {details}
-<footer>仅覆盖本批次已测档位。总 TPS 包含成功与失败请求，试跑不参与排名。原生报告仅供本机查阅。</footer>
+<footer>仅覆盖本批次已测档位。总 TPS 包含成功与失败请求，试跑不参与排名。
+分享汇总前请检查接口名、链接和错误详情，移除敏感信息。原生报告、脚本、采样记录和日志等原始材料仅留本机。</footer>
 </main></body></html>
 """
 

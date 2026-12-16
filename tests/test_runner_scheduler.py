@@ -304,9 +304,68 @@ class SchedulerTests(unittest.TestCase):
         self.assertIsNone(stage["progress"]["last_interval_seconds"])
         self.assertIn("未收到", stage["reason"])
 
-    def test_changed_input_resume_spends_original_quotas_and_pairs_only_fresh_evidence(self):
+    def test_resume_rechecks_completed_targets_and_keeps_earlier_spending(self):
+        replay = Replay(self)
+        plan = self.plan(end=10)
+        replay.timeline["T02", "trial", 1] = [(1, lambda batch: (batch / "STOP").touch())]
+        prior, stopped = scheduler.dispatch(plan, plan["digest"])
+        self.assertEqual(stopped["targets"][0]["status"], "passed")
+        unchanged = scheduler.review(plan, resume=prior)
+        self.assertEqual(unchanged["skipped"], ["T01"])
+        t02 = self.plan(end=10, overrides={"T02": {"p95_ms": 600}})
+        self.assertEqual(scheduler.review(t02, resume=prior)["selected"], ["T02"])
+        altered = self.plan(end=10, overrides={"T01": {"p95_ms": 600}})
+        changed = scheduler.review(altered, resume=prior)
+        self.assertEqual(changed["selected"], ["T01", "T02"])
+        self.assertEqual(changed["affected"], ["T01"])
+        self.assertEqual(changed["remaining"]["targets"]["T01"]["coarse"], 2)
+        self.assertEqual(changed["remaining"]["targets"]["T01"]["repeat"], 1)
+        with self.assertRaisesRegex(ValueError, "批准"):
+            scheduler.dispatch(altered, unchanged["approval"], resume=prior)
+        replay.timeline.clear()
+        _, result = scheduler.dispatch(altered, changed["approval"], resume=prior)
+        self.assertEqual(replay.starts[4:], [
+            ("T01", "trial", 1), ("T01", "coarse", 10), ("T02", "trial", 1),
+            ("T02", "coarse", 10), ("T02", "repeat", 10)])
+        self.assertEqual(result["spent"]["targets"]["T01"]["trials"], 2)
+        self.assertIsNone(result["targets"][0]["winner"])
+
+    def test_shared_environment_or_request_change_cannot_skip_a_target_without_quota(self):
         replay = Replay(self)
         plan = self.plan()
+        replay.timeline["T02", "trial", 1] = [(1, lambda batch: (batch / "STOP").touch())]
+        prior, stopped = scheduler.dispatch(plan, plan["digest"])
+        self.assertEqual(stopped["remaining"]["targets"]["T01"]["coarse"], 0)
+        original = self.source.read_text(encoding="utf-8")
+        for text, options in (
+                (original.replace('name="HTTPSampler.port">1', 'name="HTTPSampler.port">2'),
+                  {"origin": "http://127.0.0.1:2"}),
+                (original.replace("/read/", "/updated/"), {}),
+                (original, {"duration": 60}),
+                (original, {"overrides": {"T01": {"error_pct": 1}}})):
+            with self.subTest(options=options):
+                self.source.write_text(text, encoding="utf-8")
+                changed = make_plan(self.source, {**plan["options"], **options})
+                with self.assertRaisesRegex(ValueError, "T01.*预算"):
+                    scheduler.review(changed, resume=prior)
+        (self.root / "values.csv").write_text("changed\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "T01.*预算"):
+            scheduler.review(make_plan(self.source, plan["options"]), resume=prior)
+        raised = self.plan(limits=dict(coarse=4))
+        view = scheduler.review(raised, resume=prior)
+        self.assertEqual(view["affected"], ["T01", "T02"])
+        self.assertEqual(view["remaining"]["targets"]["T01"]["coarse"], 1)
+        self.assertEqual(len(replay.starts), 6)
+
+    def test_changed_input_resume_spends_original_quotas_and_pairs_only_fresh_evidence(self):
+        from test_runner_preflight import csv_data
+        replay = Replay(self)
+        plan = self.plan()
+        source = self.source.read_text(encoding="utf-8")
+        prefix, end = source.rsplit("<JSONPathAssertion ", 1)
+        self.source.write_text(prefix + csv_data() + "<JSONPathAssertion " + end, encoding="utf-8")
+        (self.root / "input.csv").write_text("first\n", encoding="utf-8")
+        plan = make_plan(self.source, plan["options"])
         replay.errors["T02", "coarse", 60] = 1
         replay.timeline["T02", "fine", 35] = [
             (9, lambda batch: (batch / "STOP").touch()), (0, ""), (0, ""),
@@ -317,8 +376,8 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(stopped["targets"][1]["stages"][-1]["stop_code"], "user")
         original = (prior / "snapshot.json").read_bytes()
         unchanged = scheduler.review(plan, resume=prior)
-        self.source.write_bytes(self.source.read_bytes() + b"\n<!-- new revision -->")
-        (self.root / "values.csv").write_text("new\n", encoding="utf-8")
+        self.source.write_bytes(self.source.read_bytes().replace(b"/post", b"/updated"))
+        (self.root / "input.csv").write_text("new\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "变更"):
             scheduler.dispatch(plan, unchanged["approval"], resume=prior)
         current = make_plan(self.source, plan["options"])
@@ -327,6 +386,7 @@ class SchedulerTests(unittest.TestCase):
         self.assertNotEqual(view["approval"], unchanged["approval"])
         self.assertIn("脚本", "".join(view["changes"]))
         self.assertIn("依赖", "".join(view["changes"]))
+        self.assertEqual(view["affected"], ["T02"])
         self.assertEqual((view["skipped"], view["selected"]), (["T01"], ["T02"]))
         self.assertEqual(view["remaining"]["targets"]["T02"],
                          dict(target_runs=5, target_seconds=1730, coarse=1, fine=2, repeat=2))
@@ -439,6 +499,24 @@ class SchedulerTests(unittest.TestCase):
             self.assertNotIn("PRIVATE_MARKER", batch.name)
             self.assertNotIn("PRIVATE_MARKER", json.dumps(result))
 
+    def test_stop_while_rereading_csv_after_compilation_prevents_even_the_trial(self):
+        replay = Replay(self)
+        plan = self.plan()
+        read = Path.read_bytes
+
+        def stop_during_read(path):
+            if path == self.root / "values.csv":
+                for jvm in self.output.glob("*/*/*/.runner-jvm"):
+                    (jvm.parents[2] / "STOP").touch()
+            return read(path)
+
+        with patch.object(Path, "read_bytes", stop_during_read):
+            batch, result = scheduler.dispatch(plan, plan["digest"])
+        self.assertTrue((batch / "STOP").exists())
+        self.assertEqual(result["status"], "stopped")
+        self.assertEqual(replay.starts, [])
+        self.assertEqual(result["spent"]["targets"]["T01"]["trials"], 0)
+
     def test_lost_approval_record_pauses_before_start_and_refuses_resume(self):
         replay = Replay(self)
         plan = self.plan()
@@ -499,6 +577,54 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(restarted["spent"]["targets"]["T01"]["trials"], 2)
         self.assertEqual(restarted["spent"]["batch_runs"], 4)
         self.assertEqual(restarted["remaining"]["batch_seconds"], 1714)
+
+    def test_missing_statistics_is_local_and_shown_beside_the_partial_dashboard(self):
+        from test_runner_summary import Page
+        from summary import render
+        replay = Replay(self)
+        plan = self.plan(end=10)
+        replay.timeline["T01", "coarse", 10] = [(1, lambda _: (replay.stage / "report/statistics.json").unlink())]
+        batch, result = scheduler.dispatch(plan, plan["digest"])
+        first, second = result["targets"]
+        self.assertEqual((first["status"], second["status"]), ("paused", "passed"))
+        stage = first["stages"][-1]
+        self.assertEqual(stage["scope"], "target")
+        self.assertEqual(stage["missing"], ["report/statistics.json"])
+        self.assertIsNone(stage["tps"])
+        self.assertFalse((batch / stage["directory"] / "report-recovered").exists())
+        page = Page(render(batch, result))
+        self.assertIn(stage["directory"] + "/report/index.html", page.links)
+        self.assertIn("statistics.json", page.rows[1][-1])
+        detail = page.rows[5][-2]
+        for text in ("缺少", "statistics.json", "已保留", "plan.jmx", "result.jtl", "jmeter.log"):
+            self.assertIn(text, detail)
+        self.assertNotIn("详情已隐藏", detail)
+
+    def test_mixed_or_wrong_formal_evidence_stops_the_batch_before_the_next_trial(self):
+        replay = Replay(self)
+        plan = self.plan()
+
+        def contaminate(_):
+            path = replay.stage / filename
+            path.write_text(path.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
+        replay.timeline["T01", "coarse", 10] = [(2, contaminate)]
+        for filename, old, new in (
+            ("result.jtl", "查询", "PRIVATE_MARKER"),
+            ("report/index.html", "Runner-", "other-batch-"),
+            ("report/content/js/dashboard.js", json.dumps("查询"), '"other"'),
+            ("report/statistics.json", '"Total":', '"extra": {}, "Total":'),
+        ):
+            with self.subTest(filename=filename):
+                replay.starts.clear()
+                _, result = scheduler.dispatch(plan, scheduler.review(plan)["approval"])
+                self.assertEqual(replay.starts, [("T01", "trial", 1), ("T01", "coarse", 10)])
+                self.assertEqual(result["status"], "paused")
+                self.assertEqual(result["targets"][1]["status"], "pending")
+                stage = result["targets"][0]["stages"][-1]
+                self.assertEqual(stage["scope"], "batch")
+                self.assertIsNone(stage["tps"])
+                self.assertNotIn("PRIVATE_MARKER", json.dumps(result))
 
     def test_unknown_shared_completion_issues_pause_the_whole_batch(self):
         replay = Replay(self)

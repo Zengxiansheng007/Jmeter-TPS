@@ -1,8 +1,10 @@
 """Choose one formal JMeter stage from the approved plan and one target's history."""
 
 from collections import Counter
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, InvalidOperation
 from itertools import pairwise
+
+from metrics import REPEAT_MIN_PCT, reproduced
 
 
 def _reading(stage):
@@ -53,12 +55,6 @@ def _probe(tiers, first, notes):
             mid = (peak + neighbor) // 2
             if mid not in seen:
                 return f"粗测峰值在 {peak} 并发，补测与 {neighbor} 之间的 {mid} 并发。", "fine", mid
-
-
-def _reproduced(first, later):
-    with localcontext() as ctx:
-        ctx.prec = len(first.as_tuple().digits) + 1  # exact multiplication by a single digit
-        return later >= first * Decimal("0.9")
 
 
 def next_step(plan, history):
@@ -122,9 +118,9 @@ def next_step(plan, history):
         later = repeat["tps"]
         prefix = "递补" if i else ""
         pair = f"{prefix}{threads} 并发首次 {tps} TPS，复验 {later} TPS。"
-        if repeat["status"] == "compliant" and _reproduced(tps, later):
-            return decision(pair + "两次均合规且复验达到首次的 90%，通过。", status="passed", winner=threads)
-        why = "普通超标" if repeat["status"] == "over" else "未达到首次的 90%"
+        if repeat["status"] == "compliant" and reproduced(tps, later):
+            return decision(pair + f"两次均合规且复验达到首次的 {REPEAT_MIN_PCT}%，通过。", status="passed", winner=threads)
+        why = "普通超标" if repeat["status"] == "over" else f"未达到首次的 {REPEAT_MIN_PCT}%"
         notes.append(f"{pair}{why}，复验未通过。")
     candidates = candidates[len(repeats):]
     if repeats and not candidates:

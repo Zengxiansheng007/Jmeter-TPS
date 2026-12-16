@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 
 from jmx_http import origin
+from metrics import REPEAT_MIN_PCT
 
 REQUIRED = ("origin", "selected", "repeatable", "start", "end")
 
@@ -139,11 +140,12 @@ def build_plan(scan, options):
         "targets": targets, "repeatable": list(options["repeatable"]), "origin": approved,
         "output": _output(options.get("output")), "step": step, "tiers": tiers,
         "duration": duration, "ramp": ramp, "limits": limits, "overhead": overhead,
-        "trial": {"threads": 1, "loops": 1}, "repeat_min_pct": 90,
+        "trial": {"threads": 1, "loops": 1}, "repeat_min_pct": REPEAT_MIN_PCT,
         "protection": {"interval": 10, "error_pct": 10, "consecutive": 2, "silence": 120},
         "estimate": estimate, "warnings": sorted(set(warnings)),
     }
     plan["files"] = {node.position: sha for node, (_, sha, _) in scan.files_for(selected).items()}
+    plan["target_digests"] = {key: scan.target_digest(key) for key in selected}
     try:
         payload = json.dumps(plan, allow_nan=False, sort_keys=True, separators=(",", ":"))
     except (TypeError, ValueError):

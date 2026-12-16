@@ -14,7 +14,9 @@ python -B -X utf8 scripts/runner.py plan assets/demo.jmx --options assets/demo.j
 
 `checked` 只表示完成检查。看 `inspection.issues` 和各项 `eligible`。位置 `/1/1/4` 表示从根按兄弟顺序取第 1、1、4 项，计入已禁用项。零样本时先查启用项、线程与循环、依赖和判断依据。仅一次循环会很快结束，不能据此断定零样本。
 
-支持标准线程组、简单控制器内独立的 HTTP(S) 请求、固定环境、HTTP 默认值、请求头、用户变量、脚本目录内 CSV、常量定时器、JSON 路径或响应正文业务断言。脚本函数、自定义代码、动态目标、代理、自动重定向、嵌入资源、额外文件写入和业务链需先处理。禁用的组件也可能被引擎反序列化。遇到不支持的结构，说明位置，请工程师处理后复查。
+支持标准线程组、简单控制器内独立的 HTTP(S) 请求、固定环境、HTTP 默认值、请求头、用户变量、脚本目录内 CSV、常量定时器、JSON 路径或响应正文业务断言。`dependencies` 逐项列出生效组件。常量定时器的静态延迟见 `delay_ms`，变量值不展开。CSV 按表头或指定变量名和引号设置核对每条记录的列数。
+
+脚本函数、自定义代码、动态目标、代理、自动重定向、嵌入资源、额外文件写入和业务链需先处理。禁用的组件也可能被引擎反序列化。遇到不支持的结构，说明位置，请工程师处理后复查。
 
 ## 准备与核对计划
 
@@ -46,7 +48,7 @@ python -B -X utf8 scripts/runner.py plan "$source" --options "$options" --privat
 
 确认本机已有可信 JMeter 5.6.3，`JAVA_HOME` 指向带 `java` 和 `javac` 的 JDK。可用 `--jmeter-home` 指定 JMeter 根目录，省略时依次使用 `JMETER_HOME` 或 PATH 中的 JMeter。运行需要本机写入权限和对应环境的调用许可。
 
-仅在明确批准后，`$approved` 才可使用该次审阅结果顶层 `approval` 的完整值。该值随批次和恢复记录变化，不能替换为 `plan.digest`。不要通过脚本自动取值并执行。
+按[主流程的批准规则](../SKILL.md)核对后，`$approved` 使用该次审阅结果顶层 `approval` 的完整值。该值随批次和恢复记录变化，不能替换为 `plan.digest`。
 
 ```powershell
 python -B -X utf8 scripts/runner.py run "$source" --options "$options" --approve "$approved"
@@ -54,7 +56,8 @@ python -B -X utf8 scripts/runner.py run "$source" --options "$options" --approve
 
 命令输出 UTF-8，每行一个 JSON。沿 `report` 相对路径在已确认根目录打开 `index.html`，刷新查看最新状态。`stage` 事件包含本档证据，`target` 和 `finish` 事件列出结论。每次执行留存 `plan.jmx`、`result.jtl`、`jmeter.log`、`console.log`、`stage.json` 及原生报告。核对 GUI 时只打开副本，避免在 GUI 另行运行。
 
-- 完整正式档按本档原生目标行的 `throughput`、`errorPct`、`sampleCount` 和实际 P95 列判定，使用原值比较。禁止按 JTL 或命令行速率重算。只有整份报告缺失且完整性已确认时，运行器才以同档 JTL 离线生成 `report-recovered`。已有报告缺关键值或证据不全时保留现场。
+- 完整正式档按本档原生目标行的 `throughput`、`errorPct`、`sampleCount` 和实际 P95 列判定，使用原值比较。禁止按 JTL 或命令行速率重算。
+- 只有整份报告缺失时，运行器才核对结束摘要的样本数与 JTL 记录数，确认完整后离线生成 `report-recovered`。计数仅用于核实完整性。已有报告缺关键值时暂停该接口。混入其他目标或批次归属不明时暂停整批。独立调用 `native.assess` 且无引擎日志时，调用方须先核实同档来源和全部样本，才能声明 `complete=True`。
 - 由低到高粗测。普通超标后停止向上探测，在相邻合规档与超标档间取整数中点。全合规且中间峰值时可补测峰值两侧中点。共用细测额度。首次整档总 TPS 降序，同值优先高并发。每候选最多复验一次，两次合规且复验 TPS ≥ 首次的 90% 才入选。只有完整有效却未通过的复验可按余量递补。
 - 正式档按约 10 秒的原生 `+` 区间保护。连续两条有效区间各自错误率 ≥ 10% 时中止该接口，连续 120 秒无有效区间时请求停止并暂停该接口。累计 `=` 行不计。用户停止和硬预算优先。
 - 在批次目录创建名为 `STOP` 的空文件或按 Ctrl+C。核对停止请求时间与实际结束时间。共享问题或影响不明时暂停整批，保留上次完整页面。
@@ -69,7 +72,7 @@ python -B -X utf8 scripts/runner.py run "$source" --options "$options" --approve
 python -B -X utf8 scripts/runner.py plan "$source" --options "$options" --resume "$previous"
 ```
 
-对比 `previous_digest`、`changes`、`selected`、`skipped`、`spent` 和 `remaining`。先确认变更影响，已完成项也受影响时暂停并重新界定范围。记录不完整或预算不足时先排查，不得绕过恢复来重置额度。获准后把新批准值用于同一恢复计划。
+对比 `previous_digest`、`changes`、`affected`、`selected`、`skipped`、`spent` 和 `remaining`。核对受变更影响的接口、待试跑项和跳过项。判据、请求或所用数据变更会把受影响的已完成项重新列入试跑。共享环境或负载条件变更影响全部接口。范围无法确认、记录不完整或预算不足时先排查，不得绕过恢复来重置额度。获准后把新批准值用于同一恢复计划。
 
 ```powershell
 python -B -X utf8 scripts/runner.py run "$source" --options "$options" --resume "$previous" --approve "$newApproval"

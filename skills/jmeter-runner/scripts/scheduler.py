@@ -10,6 +10,22 @@ from preflight import make_plan
 from protection import Protection
 
 
+def _affected(old, plan):
+    """Only reuse completed work whose inputs and measurement conditions are unchanged."""
+    if len(old["targets"]) != len(plan["targets"]) or "target_digests" not in old:
+        raise ValueError("无法确定恢复接口的影响范围，请先核对原批次。")
+    shared = ("source", "origin", "tiers", "duration", "ramp", "trial", "repeat_min_pct", "protection")
+    changed = any(old[k] != plan[k] for k in shared)
+    affected = []
+    for before, after in zip(old["targets"], plan["targets"]):
+        if any(before[k] != after[k] for k in ("id", "method", "position")):
+            raise ValueError("恢复接口的编号、方法或位置发生变化，请先核对影响范围。")
+        key = after["id"]
+        if changed or before != after or old["target_digests"].get(key) != plan["target_digests"][key]:
+            affected.append(key)
+    return affected
+
+
 def _review(plan, resume):
     fresh = make_plan(plan["source"], plan["options"])
     if fresh != plan:
@@ -24,14 +40,10 @@ def _review(plan, resume):
     }
     spent = {"batch_seconds": 0, "batch_runs": 0,
              "targets": {k: dict.fromkeys((*per_target, "trials"), 0) for k in keys}}
-    skipped, changes = [], []
+    skipped, changes, affected = [], [], []
     if previous:
         old, saved = previous["plan"], previous["snapshot"]
-        if len(old["targets"]) != len(plan["targets"]):
-            raise ValueError("恢复接口的范围发生变化，请先核对原批次。")
-        for before, after in zip(old["targets"], plan["targets"]):
-            if any(before[k] != after[k] for k in ("id", "method", "position")):
-                raise ValueError("恢复接口的编号、方法或位置发生变化，请先核对影响范围。")
+        affected = _affected(old, plan)
         for title, fields in (
             ("脚本", ("source", "sha256")), ("文件依赖", ("files",)), ("目标环境", ("origin",)),
             ("接口或判据", ("targets", "repeatable")), ("负载", ("tiers", "duration", "ramp")),
@@ -40,6 +52,8 @@ def _review(plan, resume):
             if any(old[k] != plan[k] for k in fields):
                 changes.append(title + "已变更，请核对受影响范围。")
         for item in saved["targets"]:
+            if item["id"] in affected:
+                continue
             if item["status"] in ("passed", "no_candidate", "skipped") or (
                     item["status"] == "failed" and item["stages"][0]["status"] == "passed"):
                 skipped.append(item["id"])
@@ -62,7 +76,8 @@ def _review(plan, resume):
         if (left["target_runs"] < 2 or left["target_seconds"] < minimum or left["coarse"] < 1
                 or left["repeat"] < 1):
             raise ValueError(f"{key} 剩余预算无法保留试跑、首档和复验，请重新确认。")
-    view = dict(selected=selected, skipped=skipped, approval=next_approval(plan, previous),
+    view = dict(selected=selected, skipped=skipped, affected=affected,
+                approval=next_approval(plan, previous, selected),
                 changes=changes, previous_digest=previous["plan"]["digest"] if previous else None,
                 remaining=remaining, spent=spent)
     return view, previous
