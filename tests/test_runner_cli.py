@@ -43,6 +43,30 @@ class RunnerCliTests(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout)
         return [json.loads(line) for line in result.stdout.splitlines()]
 
+    def test_offline_review_includes_only_effective_timer_delays(self):
+        demo = (SKILL / "assets/demo.jmx").read_text(encoding="utf-8")
+        self.source.write_text(demo, encoding="utf-8")
+        targets = self.invoke("inspect", self.source)[0]["inspection"]["targets"]
+        expected = {"kind": "ConstantTimer", "position": "/1/1/3", "delay_ms": 250}
+        for target in targets:
+            self.assertIn(expected, target["dependencies"])
+        plan = self.invoke("plan", *self.plan_files(origin="http://127.0.0.1:18080"))[0]["plan"]
+        self.assertEqual([t["dependencies"] for t in plan["targets"]],
+                         [t["dependencies"] for t in targets])
+
+        local_timer = ('<ConstantTimer><stringProp name="ConstantTimer.delay">'
+                       '${PRIVATE_MARKER}</stringProp></ConstantTimer><hashTree/>')
+        changed = demo.replace("<ConstantTimer ", '<ConstantTimer enabled="false" ')
+        self.source.write_text(changed.replace("<JSONPathAssertion ", local_timer + "<JSONPathAssertion ", 1),
+                               encoding="utf-8")
+        first, second = self.invoke("inspect", self.source)[0]["inspection"]["targets"]
+        self.assertEqual([d for d in first["dependencies"] if d["kind"] == "ConstantTimer"],
+                         [{"kind": "ConstantTimer", "position": "/1/1/5/1"}])
+        self.assertFalse(first["eligible"])
+        self.assertTrue(second["eligible"])
+        self.assertNotIn("ConstantTimer", [d["kind"] for d in second["dependencies"]])
+        self.assertEqual(self.requests, [])
+
     def test_offline_intents_stop_after_explaining_the_next_step(self):
         original = self.source.read_bytes()
         checked, = self.invoke("inspect", self.source)
@@ -89,6 +113,21 @@ class RunnerCliTests(unittest.TestCase):
         self.assertEqual(self.invoke("plan", *args)[0], view)
         self.assertFalse((self.root / "output").exists())
         self.assertEqual(self.requests, [])
+
+    def test_chinese_private_marker_is_not_a_public_request_or_batch_name(self):
+        marker = "隐私标记张三"
+        self.source = self.root / f"{marker}.jmx"
+        self.source.write_text(local.local_jmx(self.port).replace("PRIVATE_MARKER", marker), encoding="utf-8")
+        args = self.plan_files()
+        checked, = self.invoke("inspect", self.source)
+        review, = self.invoke("plan", *args)
+        self.assertNotIn(marker, str((checked, review)))
+        self.assertEqual(review["plan"]["targets"][1]["name"], "接口 T02")
+        events = self.invoke("run", *args, "--approve", review["approval"],
+                             "--jmeter-home", self.root / "missing-engine", code=3)
+        self.assertNotIn(marker, str(events))
+        entry = self.root / "output" / events[-1]["report"]
+        self.assertNotIn(marker, entry.read_text(encoding="utf-8"))
 
     def test_unsafe_or_ambiguous_inputs_do_not_echo_values_or_overwrite_files(self):
         args = self.plan_files()

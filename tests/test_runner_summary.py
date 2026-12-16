@@ -89,6 +89,8 @@ class Report(unittest.TestCase):
         entry = render(self.batch, batch)
         self.assertEqual(entry, self.batch / "index.html")
         start = Page(entry)
+        for phrase in ("分享汇总前", "接口名", "链接", "错误详情", "原始材料仅留本机"):
+            self.assertIn(phrase, start.text)
         self.assertIn("进行中", start.text)
         self.assertIn("未执行", start.text)
         self.assertIn("主题查询", start.rows[1][0])
@@ -175,6 +177,15 @@ class Report(unittest.TestCase):
         page = Page(render(self.batch, batch))
         self.assertIn("试跑失败", page.rows[1][-1])
         self.assertEqual(page.rows[-1][2:6], ["—", "—", "—", "0"])
+
+    def test_chinese_private_marker_never_appears_in_names_or_report_links(self):
+        marker = "隐私标记张三"
+        private = self.measure("coarse", 10, 1, label=marker)
+        clean = self.measure("coarse", 20, 2, label="接口T01")
+        item = target(name=marker, reason=marker, stages=[private, clean])
+        page = Page(render(self.batch, dict(status="running", targets=[item])))
+        self.assertNotIn(marker, page.html)
+        self.assertIn("T01_接口T01/01_coarse_20/report/index.html", page.links)
 
     def test_same_named_batches_keep_relative_reports_and_never_emit_private_fields(self):
         marker = "SYNTHETIC_PRIVATE_MARKER"
@@ -267,6 +278,22 @@ class Report(unittest.TestCase):
         sparse = Page(render(self.batch, snapshot))
         self.assertIn("不足以判断", sparse.text)
         self.assertNotIn("尚未探明性能上限", sparse.text)
+
+    def test_report_and_exploration_agree_at_and_below_exact_decimal_cutoff(self):
+        from exploration import next_step
+        first = self.measure("coarse", 10, 400)
+        first.update(tps="400.00000000000000000000000001")
+        repeat = self.measure("repeat", 10, 360)
+        plan = dict(tiers=[10], limits=dict(coarse=1, fine=0, repeat=1, target_runs=2), repeat_min_pct=90)
+        for later, passed in [("360.000000000000000000000000008", False),
+                              ("360.000000000000000000000000009", True)]:
+            stages = [first, dict(repeat, tps=later)]
+            result = next_step(plan, stages)
+            self.assertEqual(result["status"], "passed" if passed else "failed")
+            item = target(status="passed", winner=10, stages=stages)
+            page = Page(render(self.batch, dict(status="completed", targets=[item])))
+            self.assertEqual(page.rows[1][1], "10" if passed else "—")
+            self.assertIn("复验通过" if passed else "复验失败", page.rows[-1][-2])
 
     def test_incomplete_pairs_never_publish_an_approved_reading_or_fake_an_all_clear(self):
         first = self.measure("coarse", 150, 400)

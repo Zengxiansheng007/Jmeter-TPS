@@ -20,10 +20,10 @@ def _claim(plan, approval):
     return Path(plan["output"]) / ".runner" / approval
 
 
-def next_approval(plan, previous):
+def next_approval(plan, previous, selected):
     approval = plan["digest"]
     if previous:
-        return _hash(f"resume:{previous['seal']}:{approval}".encode())
+        return _hash(f"resume:{previous['seal']}:{approval}:{','.join(selected)}".encode())
     while _claim(plan, approval).exists():
         approval = _hash(approval.encode())
     if any(Path(plan["output"]).glob(f"*-{approval[:12]}")):

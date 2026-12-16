@@ -183,6 +183,38 @@ class OfflineRunner(unittest.TestCase):
         self.script(uses_item, csv_data(names="other"))
         self.assertEqual(preflight.inspect_jmx(self.source)["issues"][0]["targets"], ["T01"])
 
+    def test_csv_validates_each_record_with_the_selected_quoting_and_header_mode(self):
+        request = sampler().replace("private-fixture", "${b}")
+        csv = self.root / "input.csv"
+        source = csv_data(names="")
+        quoted = source.replace("</CSVDataSet>", '<boolProp name="quotedData">true</boolProp></CSVDataSet>')
+        explicit = csv_data(names="a, b").replace(
+            "</CSVDataSet>", '<boolProp name="ignoreFirstLine">true</boolProp></CSVDataSet>')
+        for config, text in (
+                (source, "a,b\n42\n"),
+                (source, "a,b\n1,2\nprivate-fixture\n"),
+                (source, 'a,b\n"quoted,field",extra\n'),
+                (explicit, "metadata\n42\n"),
+                (quoted, 'a,b\n"only,one"\n'),
+                (quoted, 'a,b\n1,"private-fixture\n')):
+            with self.subTest(text=text):
+                csv.write_text(text, encoding="utf-8")
+                self.script(request, config)
+                check = preflight.inspect_jmx(self.source)
+                self.assertFalse(check["targets"][0]["eligible"])
+                self.assertNotIn("private-fixture", str(check))
+                with self.assertRaisesRegex(ValueError, "CSV"):
+                    preflight.make_plan(self.source, self.options())
+        for config, text in (
+                (source, 'a,b\n"two,fields"\n'),
+                (explicit, "metadata\n1,private-fixture\n"),
+                (quoted, 'a,b\n"multi\nline","quoted,field"\n3,4\n')):
+            with self.subTest(text=text):
+                csv.write_text(text, encoding="utf-8")
+                self.script(request, config)
+                plan = preflight.make_plan(self.source, self.options())
+                self.assertNotIn("private-fixture", str(plan))
+
     def test_csv_in_a_sibling_controller_is_a_thread_dependency_even_without_samplers(self):
         sibling = ('<GenericController guiclass="LogicControllerGui" testclass="GenericController"/>'
                    '<hashTree>' + csv_data() + '</hashTree>')

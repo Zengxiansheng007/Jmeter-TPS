@@ -98,12 +98,12 @@ def execute(directory, label, stage, *, home, interval, deadline, stop, on_summa
         "-Lorg.apache.jmeter.threads.JMeterThread=DEBUG",
         "-Jjmeter.httpsampler=HttpClient4", "-Jhttpsampler.max_redirects=0",
         "-Jhttpclient4.request_sent_retry_enabled=false", "-Jsummariser.name=summary",
-        "-Jsummariser.out=true", f"-Jsummariser.interval={interval}",
+        "-Jsummariser.out=true", "-Jsummariser.log=true", f"-Jsummariser.interval={interval}",
     ]
     if _stopping(stage, deadline, stop):
         return
     check_launch()
-    if _stopping(stage, deadline, None):
+    if _stopping(stage, deadline, stop):
         return
     console = directory / "console.log"
     with console.open("xb") as writer, console.open("rb") as reader:

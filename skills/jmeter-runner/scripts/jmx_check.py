@@ -2,11 +2,22 @@
 
 import csv
 import hashlib
+from io import StringIO
 from pathlib import Path
 import re
+import xml.etree.ElementTree as ET
 
 from jmx_http import ConflictingDefaults, endpoint
 from jmx_tree import display_name, read_tree, unsupported, walk
+
+
+def _dependency(node):
+    info = {"kind": node.xml.tag, "position": node.position}
+    if node.xml.tag == "ConstantTimer":
+        delay = node.get("ConstantTimer.delay")
+        if re.fullmatch(r"[0-9]{1,19}", delay) and int(delay) < 2**63:
+            info["delay_ms"] = int(delay)
+    return info
 
 
 def _business_check(assertion):
@@ -36,14 +47,25 @@ def _csv_input(base, config):
     delimiter = config.get("delimiter") or ","
     if delimiter == r"\t":
         delimiter = "\t"
-    if len(delimiter) != 1:
+    quoted = config.get("quotedData", "false")
+    ignore = config.get("ignoreFirstLine", "false")
+    if len(delimiter) != 1 or {quoted, ignore} - {"true", "false"}:
         raise ValueError
-    lines = iter(raw.decode(encoding).splitlines())
+    lines = StringIO(raw.decode(encoding), newline="")
     names = config.get("variableNames")
-    if not names or config.get("ignoreFirstLine") == "true":
-        header = next(lines)
-    columns = names.split(",") if names else next(csv.reader([header], delimiter=delimiter))
-    if not columns or not all(columns) or not next(lines):
+    # JMeter always parses an inferred header as CSV. Only data quoting is optional.
+    if names:
+        columns = names.split(",")
+        if ignore == "true":
+            next(lines)
+    else:
+        columns = next(csv.reader([next(lines)], delimiter=delimiter, strict=True))
+    columns = [name.strip() for name in columns]
+    if not columns or not all(columns) or len(set(columns)) != len(columns):
+        raise ValueError
+    quoting = csv.QUOTE_MINIMAL if quoted == "true" else csv.QUOTE_NONE
+    records = csv.reader(lines, delimiter=delimiter, quoting=quoting, strict=True)
+    if len(next(records)) != len(columns) or any(len(row) != len(columns) for row in records):
         raise ValueError
     return path, hashlib.sha256(raw).hexdigest(), columns
 
@@ -62,6 +84,7 @@ class Scan:
         self.groups = [n for n, _ in active if n.xml.tag == "ThreadGroup"]
         self.csv_inputs = [(n, parents) for n, parents in active if n.xml.tag == "CSVDataSet"]
         self.csv_by_target = {}
+        self.inputs = {}
         self.disabled = {
             "http": len(self.xml.findall(".//HTTPSamplerProxy")) - len(samplers),
             "csv": len(self.xml.findall(".//CSVDataSet")) - len(self.csv_inputs),
@@ -99,6 +122,15 @@ class Scan:
 
     def files_for(self, selected):
         return {node: self.files[node] for key in selected for node in self.csv_by_target[key]}
+
+    def target_digest(self, key):
+        """Bind a resume decision to this request's XML, inherited settings and CSV content."""
+        digest = hashlib.sha256()
+        for node in self.inputs[key]:
+            digest.update(ET.tostring(node.xml, encoding="utf-8").strip())
+            if node in self.files:
+                digest.update(self.files[node][1].encode("ascii"))
+        return digest.hexdigest()
 
     def _issue(self, key, node, reason, action, scope="target"):
         for issue in self.issues:
@@ -142,8 +174,8 @@ class Scan:
                 if any(node in parent.children for parent in (*ancestors, request)):
                     available.update(self.files[node][2])
             except (OSError, ValueError, csv.Error, LookupError, StopIteration):
-                self._issue(key, node, "CSV 文件缺失、不可读或没有可用数据。",
-                            "请核对脚本目录内的文件、编码、列名和数据行后重检。")
+                self._issue(key, node, "CSV 文件缺失、不可读或数据行与列定义不符。",
+                            "请核对脚本目录内的文件、编码、分隔符、引号设置和每行列数后重检。")
                 return
         overrides = {p.get("name") for p in request.xml
                      if p.text and p.get("name", "").startswith("HTTPSampler.")}
@@ -183,14 +215,15 @@ class Scan:
                                          "[@elementType='LoopController']") is None):
             self._issue(key, request, "无法确认线程组、循环控制器及执行范围。",
                         "核对标准线程组和循环控制器后重检。", "batch")
-        # At each level, configs and assertions apply to all sibling samplers.
+        # At each level, configs, timers and assertions apply to all sibling samplers.
         applicable = [child for parent in (*ancestors, request) for child in parent.children
                       if child.xml.tag in ("HeaderManager", "ConfigTestElement", "JSONPathAssertion",
-                                           "Arguments", "ResponseAssertion")]
+                                           "Arguments", "ResponseAssertion", "ConstantTimer")]
         self.csv_by_target[key] = list(self._csv_dependencies(key, request, ancestors))
         applicable.extend(self.csv_by_target[key])
         applicable += [n for n in ancestors if n.xml.tag == "TestPlan"
                        and n.xml.find("*[@name='TestPlan.user_defined_variables']") is not None]
+        self.inputs[key] = (*ancestors, request, *applicable)
         label = request.xml.get("testname", "")
         if not label.strip() or label.strip().lower() == "total" or re.search(r"[\r\n]|\$\{", label):
             self._issue(key, request, "无法唯一匹配原生报告标签。", "请核对请求名，避开空值和 Total 后重检。")
@@ -213,5 +246,5 @@ class Scan:
             "name": display_name(request.xml.get("testname", ""), key),
             "method": method,
             "position": request.position,
-            "dependencies": [{"kind": n.xml.tag, "position": n.position} for n in applicable],
+            "dependencies": [_dependency(n) for n in applicable],
         }

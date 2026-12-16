@@ -100,10 +100,11 @@ def evaluate(directory, label, stage, *, ramp, thresholds, home, deadline):
         stage.update(reason="诊断日志或采样记录不完整，暂停核对")
         return
 
-    result = assess(directory, label, complete=True, jmeter_home=home, timeout=deadline - time.monotonic(),
+    result = assess(directory, label, complete=True, require_summary=True,
+                    jmeter_home=home, timeout=deadline - time.monotonic(),
                     **({} if trial else thresholds))
     if not trial:
-        stage.update(result, scope="target")
+        stage.update(result)
         return
     # Trials use request + assertion success, independent of formal latency and sample thresholds.
     stage.update(report=result["report"], samples=result["samples"])

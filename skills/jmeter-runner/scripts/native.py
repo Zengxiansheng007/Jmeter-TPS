@@ -1,7 +1,7 @@
 """Assess a single JMeter 5.6.3 stage without recalculating any reported metric."""
 
 import csv
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
+from decimal import Decimal, InvalidOperation
 import json
 from pathlib import Path
 import re
@@ -11,6 +11,8 @@ from sys import float_info
 import time
 
 from jmeter_cli import launcher, report_title
+from metrics import dashboard_display
+from protection import confirms_jtl
 
 
 def _unique(pairs):
@@ -20,16 +22,8 @@ def _unique(pairs):
     return obj
 
 
-def _display(value):
-    # toFixed(2) in JMeter's dashboard formats the closest binary64 number.
-    number = Decimal.from_float(float(value))
-    with localcontext() as context:
-        context.prec = 315  # binary64 has at most 309 digits to the left of the decimal point
-        return str(number.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
-
-
-def _exclude(status, reason, report=None, samples=None):
-    return {"status": status, "reason": reason, "report": report, "samples": samples,
+def _exclude(status, reason, report=None, samples=None, *, scope="target"):
+    return {"status": status, "reason": reason, "scope": scope, "report": report, "samples": samples,
             "tps": None, "p95_ms": None, "error_pct": None, "display": {}}
 
 
@@ -46,19 +40,23 @@ def _check_jtl(path, label):
             required = {"timeStamp", "elapsed", "label", "responseCode", "success"}
             if not required.issubset(fields) or len(set(fields)) != len(fields):
                 raise ValueError
-            seen = False
-            for row in rows:
+            count = 0
+            for count, row in enumerate(rows, 1):
                 sample = dict(zip(fields, row, strict=True))
                 if sample["label"] != label:
-                    return _exclude("invalid", "JTL 混入其他目标，排除本档")
+                    return _exclude("invalid", "JTL 混入其他目标，暂停整批", scope="batch")
                 if (sample["success"] not in ("true", "false") or not sample["elapsed"].isdecimal()
                         or not sample["timeStamp"].isdecimal()):
                     raise ValueError
-                seen = True
-            if not seen:
+            if not count:
                 return _exclude("invalid", "JTL 零样本，排除本档")
+            return count
     except (OSError, ValueError, csv.Error):
         return _exclude("unknown", "同档 JTL 缺失、不完整或格式不符，暂停该接口")
+
+
+class _TargetMismatch(ValueError):
+    """The evidence is not isolated to the expected sampler."""
 
 
 def _dashboard(report, index, label, percentiles):
@@ -78,7 +76,7 @@ def _dashboard(report, index, label, percentiles):
         raise ValueError
     rows = table["items"]
     if len(rows) != 1 or rows[0]["data"][0] != label:
-        raise ValueError
+        raise _TargetMismatch
     data = rows[0]["data"]
     if len(data) != len(titles):
         raise ValueError
@@ -104,9 +102,13 @@ def _generate(stage, label, output, config, home, timeout):
 
 
 def assess(stage, label, *, complete, p95_ms=2500, error_pct=0.5, min_samples=None,
-           percentiles=(90, 95, 99), jmeter_home=None, timeout=120, source_title=None):
+           percentiles=(90, 95, 99), jmeter_home=None, timeout=120, source_title=None,
+           require_summary=False):
     """Read one stage. Only a confirmed complete execution may trigger offline recovery.
 
+    Runner sets require_summary for automatic recovery. External callers without
+    engine logs must independently verify provenance and the entire JTL before
+    asserting complete=True. A syntactically valid prefix is insufficient.
     For a non-Runner report, supply source_title only after verifying its provenance.
     The returned decimals are strings. Use display only for presentation.
     """
@@ -119,12 +121,12 @@ def assess(stage, label, *, complete, p95_ms=2500, error_pct=0.5, min_samples=No
         return _exclude("unknown", "合规判据无效，暂停该接口")
     try:
         return _read(Path(stage).resolve(), label, complete, (p95_ms, error_pct, min_samples),
-                     percentiles, jmeter_home, timeout, source_title)
+                     percentiles, jmeter_home, timeout, source_title, require_summary)
     except (OSError, ValueError, InvalidOperation, RecursionError):
         return _exclude("unknown", "原生报告或本档材料无法读取，暂停该接口")
 
 
-def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout, source_title):
+def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout, source_title, require_summary):
     report = stage / "report"
     if not report.exists() or (report.is_dir() and not any(report.iterdir())):
         report = stage / "report-recovered"
@@ -135,11 +137,14 @@ def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout,
     if complete is not True:
         return _exclude("unknown", "无法确认本档执行完整，暂停该接口", entry)
     jtl = stage / "result.jtl"
+    rows = None
     if jtl.exists() or not report.exists():
-        problem = _check_jtl(jtl, label)
-        if problem:
-            return problem
+        rows = _check_jtl(jtl, label)
+        if isinstance(rows, dict):
+            return rows
     if not report.exists():
+        if not confirms_jtl(stage, rows, required=require_summary):
+            return _exclude("unknown", "无法用结束摘要核实 JTL 完整性，保留本档材料并暂停该接口")
         try:
             _generate(stage, label, report, percentiles, jmeter_home, timeout)
         except (OSError, ValueError, subprocess.SubprocessError):
@@ -155,9 +160,11 @@ def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout,
         return _exclude("unknown", "原生报告首页无法读取，暂停该接口")
     if ((source_title and source_title.startswith("Runner-"))
             or re.findall(r"<title>([^<]*)</title>", index) != [title]):
-        return _exclude("unknown", "报告与本批次、接口、执行序号或目标标签不符，暂停该接口")
+        return _exclude("unknown", "报告与本批次、接口、执行序号或目标标签不符，暂停整批", scope="batch")
     try:
         column, data = _dashboard(report, index, label, percentiles)
+    except _TargetMismatch:
+        return _exclude("unknown", "原生统计表未能唯一匹配目标接口，暂停整批", scope="batch")
     except (OSError, ValueError, KeyError, IndexError, TypeError):
         return _exclude("unknown", "原生统计表、目标或 P95 列与实际百分位配置无法核对", entry)
     try:
@@ -167,9 +174,12 @@ def _read(stage, label, complete, thresholds, percentiles, jmeter_home, timeout,
         return _exclude("unknown", "statistics.json 缺失、损坏或字段重复", entry)
     if (not isinstance(stats, dict) or label == "Total" or not isinstance(stats.get(label), dict)
             or stats[label].get("transaction") != label):
-        return _exclude("unknown", "缺少唯一匹配的目标统计行", entry)
+        return _exclude("unknown", "缺少唯一匹配的目标统计行，暂停整批", scope="batch")
     if stats.keys() - {label, "Total"}:
-        return _exclude("invalid", "混入其他目标，排除本档", entry)
+        return _exclude("invalid", "混入其他目标，暂停整批", scope="batch")
+    samples = stats[label].get("sampleCount")
+    if rows is not None and type(samples) is int and samples != rows:
+        return _exclude("unknown", "JTL 与原生样本数不符，无法确认本档完整性，暂停整批", scope="batch")
     return _judge(stats[label], data, column, entry, *thresholds)
 
 
@@ -193,7 +203,7 @@ def _judge(row, data, column, entry, p95_ms, error_pct, min_samples):
     if (type(data[3]) not in (Decimal, int) or not 0 <= data[3] <= 100
             or struct.pack("!f", data[3]) != struct.pack("!f", values["error_pct"])
             or (data[1], data[7 + column], data[11]) != (samples, values["p95_ms"], values["tps"])):
-        return _exclude("unknown", "原生统计表与 statistics.json 读数不符，暂停该接口", entry)
+        return _exclude("unknown", "原生统计表与 statistics.json 读数不符，暂停整批", scope="batch")
     failures = []
     if values["p95_ms"] > p95_ms:
         failures.append(f"P95 {values['p95_ms']} ms 超过 {p95_ms} ms")
@@ -203,7 +213,7 @@ def _judge(row, data, column, entry, p95_ms, error_pct, min_samples):
     if min_samples is None:
         reason += "。未设样本下限，请留意少样本风险"
     return {
-        "status": "over" if failures else "compliant", "reason": reason, "samples": samples,
-        "report": entry, "display": {k: _display(v) for k, v in values.items()},
+        "status": "over" if failures else "compliant", "reason": reason, "samples": samples, "scope": "target",
+        "report": entry, "display": {k: dashboard_display(v) for k, v in values.items()},
         **{k: str(v) for k, v in values.items()},
     }

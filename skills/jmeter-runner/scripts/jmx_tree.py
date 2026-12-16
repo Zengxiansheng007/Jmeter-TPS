@@ -57,9 +57,11 @@ def walk(nodes, ancestors=()):
         yield from walk(node.children, ancestors + (node,))
 
 
+PRIVATE_TEXT = re.compile("口令|密码|令牌|密钥|凭证|私密|账号|敏感|机密|隐私|保密|姓名|身份证|手机号|住址|银行卡号")
+
+
 def display_name(label, target_id):
-    if re.fullmatch(r"[\u4e00-\u9fff]{1,24}", label) and not re.search(
-            "口令|密码|令牌|密钥|凭证|私密|账号|敏感|机密", label):
+    if re.fullmatch(r"[\u4e00-\u9fff]{1,24}", label) and not PRIVATE_TEXT.search(label):
         return label
     return f"接口 {target_id}"
 
