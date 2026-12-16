@@ -1,5 +1,19 @@
 # Jmeter-TPS
 
+## 用手写 JMX 做逐接口压测
+
+独立的 [jmeter-runner MVP](skills/jmeter-runner/SKILL.md) 接收工程师维护的脚本。先离线检查接口、文件依赖和业务断言，列出可测项及需要处理的问题。原件保持不变。每次执行只在副本里启用当前目标，按原来的层级保留参数、信息头和断言。
+
+先试一句“用 `$jmeter-runner` 只检查我提供的 JMX，列出启用项和可能导致零样本的配置”。这一步不会启动压测。执行前核对测试环境、接口可重复调用许可、并发范围、预算、判据和停止条件。示例中的参数只用于说明，实际执行须获得明确许可。
+
+获准后，Runner 逐接口试跑、粗测、细测和复验。中文离线汇总链接到各次原生报告。排名使用本档 JMeter 报告中包含失败请求的整档总 TPS，所有已有性能指标直接引用原值。入选档同时展示首次与复验读数，结论仅覆盖实际测过的档位。
+
+[需求 v1.1](docs/requirements/jmeter-runner.md) · [执行附册](docs/requirements/agent/jmeter-runner.json) · [实施规格 #11](https://github.com/Zengxiansheng007/Jmeter-TPS/issues/11) · [验证记录](evidence/runner/README.md)
+
+在 Windows 使用完整 JDK、JMeter 5.6.3 和 Python 3.11 或更高版本。Runner 的自动化测试仅使用合成数据和本机接收端。按技能说明设置运行环境后，可从项目根目录运行 `python -B -X utf8 -m unittest discover -s tests -p "test_runner_*.py" -v`。检查跳过项，分别记录离线、本机模拟和另行授权的实际环境证据。
+
+## 用 cURL 编写验证脚本
+
 [Writer MVP R1](skills/tps-writer/SKILL.md) 把 Chrome 或 Edge 复制的多条 cURL 整理成一份可编辑的中文 JMeter 测试计划。获准且身份准备完成后，Writer 显式选择 `ALL`，只运行最终 JMX 一轮，逐一核对每个目标和身份是否恰好尝试一次。脚本也能直接单选接口调试。
 
 [查看 R1 验收记录](evidence/r1/README.md) · [需求规格](docs/requirements/jmeter-tps-writer-mvp.md) · [决策记录](docs/interviews/jmeter-tps-writer-mvp.md) · [项目术语](GLOSSARY.md)
@@ -39,6 +53,6 @@ python -B -X utf8 skills/tps-writer/scripts/writer.py --requests skills/tps-writ
 python -B -X utf8 -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-- [历史 Writer v0.3](skills/jmeter-tps-writer/SKILL.md) 沿用原样、单账号、最终验证三个阶段。[历史规格](docs/specs/)和[研究记录](docs/research/)保留当时的依据。正式持续压测和性能判断留给后续 Runner。
+- [历史 Writer v0.3](skills/jmeter-tps-writer/SKILL.md) 沿用原样、单账号、最终验证三个阶段。[历史规格](docs/specs/)和[研究记录](docs/research/)保留当时的依据。正式压测和性能判定见本页的 jmeter-runner。
 - 新规格和工单见 [Jmeter-TPS Issues](https://github.com/Zengxiansheng007/Jmeter-TPS/issues)。历史编号见 [POC 规格](https://github.com/Zengxiansheng007/coedx-home/issues/155)和 [v0.3 规格](https://github.com/Zengxiansheng007/coedx-home/issues/161)。
 - 原始抓包、身份材料、准备记录和私有日志只留本机。分享前人工检查标题、参数、正文、错误信息和报告。仅分享脱敏的 JMX、JTL、完整 `report/` 和中文摘要。
