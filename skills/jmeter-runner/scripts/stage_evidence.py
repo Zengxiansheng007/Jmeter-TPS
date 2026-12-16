@@ -8,11 +8,34 @@ import time
 from native import assess
 
 
+_TIMER = "The delay would be longer than the scheduled period, so stop thread now."
+_DEADLINE = "Stopping because end time detected by thread"
+_WORKER = re.compile(
+    r"^(?:[0-9T:,.-]+ )?(INFO|DEBUG|WARN) (?:\[tid=([1-9]\d*)\] )?o\.a\.j\.t\.JMeterThread: (.*)$", re.MULTILINE,
+)
+
+
+def _worker_events(engine):
+    """Associate the anonymous ConstantTimer message with the JVM worker that emitted it."""
+    events, names = {}, {}
+    for level, tid, message in _WORKER.findall(engine):
+        if not tid:
+            return {}
+        if level == "DEBUG" and message != _TIMER:
+            continue
+        event, _, name = message.partition(": ")
+        if event in {"Thread started", "Thread finished", "Thread is done", _DEADLINE}:
+            if not name or names.setdefault(tid, name) != name:
+                return {}
+        events.setdefault(tid, []).append(event)
+    return events
+
+
 def _completion(directory, stage, ramp):
     """A zero exit and dashboard can coexist with a failed or prematurely stopped worker."""
     log = (directory / "jmeter.log").read_text(encoding="utf-8")
     engine, _, dashboard = log.partition("o.a.j.JMeter: Generating Dashboard")
-    error = re.compile(r"^(?:[0-9T:,.-]+ )?(?:ERROR|FATAL) (.*)$", re.MULTILINE)
+    error = re.compile(r"^(?:[0-9T:,.-]+ )?(?:ERROR|FATAL) (?:\[tid=\d+\] )?(.*)$", re.MULTILINE)
     if error.search(engine) or any(not line.startswith(("o.a.j.r.", "o.a.j.JMeter: Error generating the report:"))
                                    for line in error.findall(dashboard)):
         stage.update(reason="JMeter 引擎报错，无法确认本档执行完整")
@@ -21,21 +44,24 @@ def _completion(directory, stage, ramp):
     threads = stage["threads"]
     group = f"o.a.j.t.ThreadGroup: Starting thread group... number=1 threads={threads} ramp-up={ramp} "
     worker = "o.a.j.t.JMeterThread: "
+    workers = _worker_events(engine)
     if (group not in engine or engine.count(worker + "Thread started: ") != threads
             or engine.count(worker + "Thread finished: ") != threads
+            or len(workers) != threads
+            or any(w[0] != "Thread started" or w[-1] != "Thread finished" for w in workers.values())
             or "o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test" not in engine):
         stage.update(reason="线程数、升压或结束记录不符，无法确认执行完整")
         return False
 
     if stage["phase"] == "trial":
-        if engine.count(worker + "Thread is done: ") != 1:
+        if any(w[1:-1] != ["Thread is done"] for w in workers.values()):
             stage.update(reason="无法确认试跑按计划完成")
             return False
     else:
-        # With a ConstantTimer the next delay may not fit. This is also a scheduler exit.
-        expired = engine.count(worker + "Stopping because end time detected by thread: ")
-        expired += engine.count(worker + "The delay would be longer than the scheduled period, so stop thread now.")
-        if expired != threads:
+        # JMeter checks the deadline again after rejecting a delay that no longer fits.
+        # Both signals on one worker are normal and cannot cover another worker's exit.
+        exits = {(_DEADLINE,), (_TIMER,), (_TIMER, _DEADLINE)}
+        if any(tuple(w[1:-1]) not in exits for w in workers.values()):
             stage.update(status="invalid", reason="线程提前结束，未按计划完成正式档")
             return False
     return True

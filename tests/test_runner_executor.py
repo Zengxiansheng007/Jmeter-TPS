@@ -13,6 +13,7 @@ import threading
 import time
 import tempfile
 import unittest
+import uuid
 from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
@@ -108,9 +109,9 @@ class ExecutorTests(unittest.TestCase):
         return server.server_port
 
     def setUp(self):
-        temp = tempfile.TemporaryDirectory()
-        self.addCleanup(temp.cleanup)
-        root = Path(temp.name).resolve()
+        root = Path(tempfile.gettempdir()) / uuid.uuid4().hex
+        root.mkdir()
+        self.addCleanup(shutil.rmtree, root)
         self.source = root / "local.jmx"
         self.data = root / "values.csv"
         self.data.write_text("item\n", encoding="utf-8")
@@ -384,3 +385,58 @@ class ExecutorTests(unittest.TestCase):
         self.assertLessEqual(stage["stop_requested_at"], stage["ended_at"])
         self.assertLess(time.monotonic(), deadline + 3)
         self.assertLessEqual(len(self.requests), 1)
+
+    @requires_jmeter
+    def test_timer_and_deadline_may_end_the_same_worker_but_cannot_cover_another(self):
+        from test_runner_native import NativeStage
+
+        # Reproduce the two JMeter 5.6.3 messages emitted at the timer boundary.
+        def worker(tid, message, level="INFO"):
+            return f"{level} [tid={tid}] o.a.j.t.JMeterThread: {message}\n"
+
+        def events(threads, end):
+            starts = "".join(worker(48 + i, f"Thread started: 查询 1-{i}") for i in range(1, threads + 1))
+            finishes = "".join(worker(48 + i, f"Thread finished: 查询 1-{i}") for i in range(1, threads + 1))
+            return (f"INFO o.a.j.t.ThreadGroup: Starting thread group... number=1 threads={threads} ramp-up=0 "
+                    f"delayedStart=false\n{starts}{end}{finishes}"
+                    "INFO o.a.j.e.StandardJMeterEngine: Notifying test listeners of end of test\n")
+
+        trial_log = events(1, worker(49, "Thread is done: 查询 1-1"))
+        timer = worker(49, "The delay would be longer than the scheduled period, so stop thread now.", "DEBUG")
+        first = worker(49, "Stopping because end time detected by thread: 查询 1-1")
+        second = worker(50, "Stopping because end time detected by thread: 查询 1-2")
+        real_process = subprocess.Popen
+
+        def replay(command, **kwargs):
+            if "-n" in command:
+                fixture = NativeStage()
+                fixture.stage = Path(kwargs["cwd"])
+                trial = "trial" in fixture.stage.name
+                fixture.report(samples=1 if trial else threads, error=0)
+                header = "timeStamp,elapsed,label,responseCode,success\n"
+                sample = "1712345000000,9,查询,200,true\n"
+                (fixture.stage / "result.jtl").write_text(header + sample * (1 if trial else threads), encoding="utf-8")
+                (fixture.stage / "jmeter.log").write_text(trial_log if trial else formal, encoding="utf-8")
+            return real_process([sys.executable, "-B", "-c", "pass"], **kwargs)
+
+        hundred = "".join(
+            worker(48 + i, "The delay would be longer than the scheduled period, so stop thread now.", "DEBUG")
+            + worker(48 + i, f"Stopping because end time detected by thread: 查询 1-{i}")
+            for i in range(1, 101)
+        )
+        for threads, formal, expected in (
+            (100, events(100, hundred), "compliant"),
+            (2, events(2, timer + first + second), "compliant"),
+            (2, events(2, timer + first), "invalid"),
+            (2, events(2, first + second.replace("查询 1-2", "查询 1-1")), "unknown"),
+            (2, events(2, first + second).replace("[tid=49] ", ""), "unknown"),
+        ):
+            with self.subTest(threads=threads, expected=expected), patch("subprocess.Popen", replay):
+                plan = self.plan(start=threads, end=threads, ramp=0)
+                batch = self.batch.parent / uuid.uuid4().hex
+                run = Execution(plan, plan["digest"], batch).run
+                self.assertEqual(run("T01", "trial", 1)["status"], "passed")
+                stage = run("T01", "coarse", threads)
+                self.assertEqual(stage["status"], expected, stage)
+                if expected != "compliant":
+                    self.assertIsNone(stage["tps"])
