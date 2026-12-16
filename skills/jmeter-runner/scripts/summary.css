@@ -1,0 +1,134 @@
+:root {
+  --ink:#122e46; --muted:#52687c; --teal:#006d63; --line:#dce5eb;
+  --violet:#6436b7; --amber:#994800; --blue:#175f9c; --soft:#f3f7fa;
+}
+* {box-sizing:border-box}
+body {
+  margin:0; color:var(--ink); background:#f4f7fa; font:14px/1.6 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere;
+}
+main {max-width:1272px; margin:auto; padding:24px 32px 48px}
+h1,h2,h3,p,figure {margin:0}
+h1,h2,.bar,.legend,.brand,.legend span {display:flex; align-items:center; flex-wrap:wrap}
+.bar {justify-content:space-between; gap:6px 16px}
+.brand {gap:10px; font-size:15px; letter-spacing:.3px}
+.brand::before {content:""; height:17px; width:21px; background:var(--teal);
+  clip-path:polygon(0 55%,16% 55%,16% 100%,0 100%,0 0,42% 0,42% 100%,27% 100%,27% 0,53% 0,53% 28%,69% 28%,69% 100%,53% 100%,53% 0,80% 0,80% 12%,96% 12%,96% 100%,80% 100%,80% 0,0 0)}
+h1 {gap:16px; margin:14px 0; font-size:29px; letter-spacing:.3px}
+h2 {gap:10px; font-size:20px}
+h3 {font-size:16px}
+small,.rule,footer,section .bar a,.notice {color:var(--muted); font-size:13px}
+.counts {color:var(--muted)}
+.counts b {color:var(--ink); font-size:18px}
+.notice {margin:-4px 0 14px}
+a,summary {cursor:pointer; color:var(--blue); text-underline-offset:4px; text-decoration-color:#9fbad1}
+a:hover,summary:hover {text-decoration:underline; text-decoration-thickness:2px}
+a:focus-visible,summary:focus-visible,.scroll:focus-visible {outline:3px solid #1e77af; outline-offset:1px}
+.id {display:inline-block; padding:2px 7px; font:600 13px/1.5 Consolas,monospace;
+  color:var(--muted); background:#eef3f7; border-radius:4px}
+.state {display:inline-block; border-radius:4px; padding:2px 8px; margin-right:5px; font-size:13px;
+  color:var(--muted); white-space:nowrap; background:#edf2f6; letter-spacing:0}
+.completed,.passed,.compliant {background:#dbf4ed; color:#006453}
+.running {background:#e4f0ff; color:var(--blue)}
+.partial,.paused,.unknown,.unverified,.no_candidate {background:#fff0d1; color:#8b4400}
+.failed,.invalid,.over,.stopped {background:#ffe9e6; color:#a33423}
+h1 .state {padding:4px 10px; font-size:14px}
+
+/* Summary and chronological tables retain a single, navigable header on narrow screens. */
+.hint {display:none}
+.scroll {max-width:100%; overflow:auto; border:1px solid var(--line); border-radius:9px; background:white}
+table {border-collapse:collapse; width:100%; text-align:right; white-space:nowrap}
+th,td {padding:9px 14px}
+thead {background:#f5f8fb; color:#41566a; font-size:13px}
+tbody tr {border-top:1px solid #e4ebef}
+th:first-child,.reason {text-align:left}
+.reason {color:#455e73; white-space:normal; min-width:230px; max-width:26vw}
+.reason small {display:block; margin-top:4px}
+tr.chosen {background:#f0faf7}
+tr.chosen th {box-shadow:inset 3px 0 0 var(--teal)}
+tbody tr:hover {background:#eaf3fc}
+tbody th span {margin-right:6px; color:var(--muted); font-weight:400}
+.overview tbody {font-size:16px}
+.overview tbody th,.overview td {padding-block:13px}
+.overview .reason {font-size:14px}
+.overview td:nth-child(-n+4),.overview td:nth-child(-n+4) a {font-weight:650}
+.overview td a {color:var(--ink)}
+.overview td:nth-child(3) a {color:var(--teal)}
+.overview td:nth-child(4) a {color:var(--violet)}
+.rule {margin:10px 0 22px}
+
+/* Each target is independently linkable and printable. */
+section {margin:0 0 22px; background:white; border:1px solid var(--line); border-radius:12px;
+  padding:20px 24px; scroll-margin-top:12px}
+section:target h2 .id {background:#d9efeb; color:var(--teal)}
+.legend {gap:18px; margin-top:12px; font-size:13px}
+.legend span {gap:7px}
+.legend span::before {content:""; width:8px; height:8px}
+.legend span:nth-child(1)::before {background:var(--teal); border-radius:50%}
+.legend span:nth-child(2)::before {border:2px solid var(--violet); transform:rotate(45deg)}
+.legend span:nth-child(3)::before {height:0; width:18px; border-bottom:2px dashed var(--amber)}
+.charts {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:22px; margin:14px 0 16px}
+figcaption {display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;
+  font-size:15px; font-weight:650; margin-bottom:4px}
+figcaption span {color:var(--amber); font-size:13px; font-weight:500}
+figure p,.empty {color:var(--muted); font-size:13px}
+figure p {background:var(--soft); text-align:center; padding:12px; border-radius:5px}
+svg {display:block; width:100%; font-size:13px; text-anchor:middle; fill:#465c71}
+.axes line {stroke:var(--line)}
+.limit {stroke:#b45900; stroke-width:1.7; stroke-dasharray:6 4}
+polyline {stroke:var(--teal); stroke-width:2.5; fill:none}
+.first {stroke:#fff; stroke-width:1.3; fill:var(--teal)}
+.repeat {stroke:var(--violet); stroke-width:2.2; fill:none}
+.readout {pointer-events:none; fill:var(--ink); font-weight:600}
+.readout rect {fill:#f0f5f9}
+.probe {outline:none}
+.probe .readout {display:none}
+.probe .readout line {stroke:#456078; stroke-dasharray:3 3}
+.probe:hover .readout,.probe:focus .readout {display:block}
+.probe:hover .readout rect,.probe:focus .readout rect {fill:#daefed}
+.analysis {padding-left:15px; border-left:3px solid #a0cfc9; color:#3d546a; line-height:1.8; margin:0 0 20px}
+.analysis strong {color:var(--ink); margin-right:16px}
+section .scroll {margin-top:9px}
+details {margin-top:12px; font-size:13px}
+summary {width:fit-content; font-weight:600}
+ul:empty {display:none}
+li {margin:5px 0}
+
+@media (max-width:1080px) {
+  main {padding:18px}
+  section {padding:16px}
+  th,td {padding:8px 10px}
+  .charts {gap:14px}
+}
+@media (max-width:919px) {
+  .hint {display:block; margin:6px 0; text-align:right}
+  h1 {font-size:24px; margin-bottom:5px}
+  header {margin-bottom:12px}
+  .notice {margin-top:4px}
+  .charts {grid-template-columns:1fr; justify-items:center}
+  figure {width:min(100%,475px)}
+  .legend {gap:10px}
+  .legend small {width:100%}
+  .reason {min-width:210px}
+  h2 {font-size:17px}
+  .scroll th:first-child {position:sticky; left:0; background:white; box-shadow:1px 0 var(--line)}
+}
+@media (max-width:480px) {
+  main {padding:14px 10px}
+  section {padding:14px 12px}
+  .counts {font-size:13px}
+  .counts b {font-size:16px}
+  .analysis {padding-left:10px; font-size:13px}
+}
+@media print {
+  @page {size:A4 landscape; margin:10mm}
+  main,section {padding:0}
+  section {margin-top:20px; border:0}
+  section + section {break-before:page}
+  figure,tr,.analysis {break-inside:avoid}
+  body {background:white; font-size:11px; print-color-adjust:exact}
+  .scroll {overflow:visible}
+  th,td,.overview tbody th,.overview td {padding:4px 8px}
+  .hint,.legend small,section .bar a {display:none}
+  a {text-decoration:none}
+}
