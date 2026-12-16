@@ -143,7 +143,7 @@ def build_plan(scan, options):
         "protection": {"interval": 10, "error_pct": 10, "consecutive": 2, "silence": 120},
         "estimate": estimate, "warnings": sorted(set(warnings)),
     }
-    plan["files"] = {node.position: sha for node, (_, sha, _) in scan.files.items()}
+    plan["files"] = {node.position: sha for node, (_, sha, _) in scan.files_for(selected).items()}
     try:
         payload = json.dumps(plan, allow_nan=False, sort_keys=True, separators=(",", ":"))
     except (TypeError, ValueError):

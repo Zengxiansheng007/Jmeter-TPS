@@ -43,6 +43,13 @@ def csv_data(enabled=True, names="item"):
     </CSVDataSet><hashTree/>"""
 
 
+def http_defaults(field, value, enabled=True):
+    return (f'<ConfigTestElement guiclass="HttpDefaultsGui" testclass="ConfigTestElement" '
+            f'enabled="{str(enabled).lower()}">'
+            f'<stringProp name="HTTPSampler.{field}">{value}</stringProp>'
+            '</ConfigTestElement><hashTree/>')
+
+
 def sampler(method="GET", label="事项查询", enabled=True, assertions=ASSERTION, extra=""):
     return f"""
     <HTTPSamplerProxy guiclass="HttpTestSampleGui" testclass="HTTPSamplerProxy"
@@ -176,6 +183,71 @@ class OfflineRunner(unittest.TestCase):
         self.script(uses_item, csv_data(names="other"))
         self.assertEqual(preflight.inspect_jmx(self.source)["issues"][0]["targets"], ["T01"])
 
+    def test_csv_in_a_sibling_controller_is_a_thread_dependency_even_without_samplers(self):
+        sibling = ('<GenericController guiclass="LogicControllerGui" testclass="GenericController"/>'
+                   '<hashTree>' + csv_data() + '</hashTree>')
+        self.script(sampler() + sibling)
+        with self.assertRaisesRegex(ValueError, "CSV"):
+            preflight.make_plan(self.source, self.options())
+        issue, = preflight.inspect_jmx(self.source)["issues"]
+        self.assertEqual((issue["position"], issue["targets"]), ("/1/1/3/1", ["T01"]))
+        for inactive in (sibling.replace('<GenericController ', '<GenericController enabled="false" '),
+                         sibling.replace(csv_data(), csv_data(enabled=False))):
+            self.script(sampler() + inactive)
+            self.assertEqual(preflight.make_plan(self.source, self.options())["files"], {})
+        self.script(sampler() + sibling.replace(csv_data(), csv_data() + sampler("POST")))
+        issue, = preflight.inspect_jmx(self.source)["issues"]
+        self.assertEqual((issue["scope"], issue["targets"]), ("batch", ["T01", "T02"]))
+        data = self.root / "input.csv"
+        data.write_text("first\n", encoding="utf-8")
+        plan = preflight.make_plan(self.source, self.options())
+        self.assertIn({"kind": "CSVDataSet", "position": "/1/1/3/1"}, plan["targets"][0]["dependencies"])
+        self.assertEqual(plan["files"], {"/1/1/3/1": hashlib.sha256(data.read_bytes()).hexdigest()})
+        dest = self.root / "batch" / "plan.jmx"
+        preflight.write_copy(self.source, "T01", dest, threads=50, duration=180, ramp=10, plan=plan)
+        csv_path = ET.parse(dest).findtext(".//CSVDataSet/*[@name='filename']")
+        self.assertEqual((dest.parent / csv_path).read_bytes(), data.read_bytes())
+
+    def test_csv_in_a_later_controller_cannot_supply_the_current_request_variable(self):
+        (self.root / "input.csv").write_text("first\n", encoding="utf-8")
+        request = sampler().replace("private-fixture", "${item}")
+        later = ('<GenericController guiclass="LogicControllerGui" testclass="GenericController"/>'
+                 '<hashTree>' + csv_data() + '</hashTree>')
+        self.script(request + later)
+        with self.assertRaisesRegex(ValueError, "变量"):
+            preflight.make_plan(self.source, self.options())
+        self.script(request, csv_data())
+        preflight.make_plan(self.source, self.options())
+
+    def test_csv_in_other_thread_groups_does_not_block_or_bind_the_selected_plan(self):
+        self.script(sampler())
+        document = ET.parse(self.source)
+        groups = document.find("./hashTree/hashTree")
+        self.script(sampler() + sampler("POST"), csv_data())
+        groups.extend(ET.parse(self.source).find("./hashTree/hashTree"))
+        document.write(self.source, encoding="utf-8")
+        scan = preflight.inspect_jmx(self.source)
+        self.assertEqual([t["eligible"] for t in scan["targets"]], [True, False, False])
+        self.assertEqual(scan["issues"][0]["targets"], ["T02", "T03"])
+        plan = preflight.make_plan(self.source, self.options())
+        with self.assertRaisesRegex(ValueError, "CSV"):
+            preflight.make_plan(self.source, self.options("T02"))
+        (self.root / "input.csv").write_text("other\n", encoding="utf-8")
+        self.assertEqual(preflight.make_plan(self.source, self.options()), plan)
+        dest = self.root / "selected.jmx"
+        preflight.write_copy(self.source, "T01", dest, threads=50, duration=180, ramp=10, plan=plan)
+        self.assertEqual(ET.parse(dest).findtext(".//CSVDataSet/*[@name='filename']"), "input.csv")
+
+    def test_unrecognized_csv_placement_pauses_the_batch_even_if_the_file_exists(self):
+        (self.root / "input.csv").write_text("one\n", encoding="utf-8")
+        misplaced = HEADERS.replace("<hashTree/>", "<hashTree>" + csv_data() + "</hashTree>")
+        self.script(sampler() + sampler("POST"), misplaced)
+        with self.assertRaisesRegex(ValueError, "CSV.*范围"):
+            preflight.make_plan(self.source, self.options())
+        issue, = preflight.inspect_jmx(self.source)["issues"]
+        self.assertEqual((issue["scope"], issue["position"], issue["targets"]),
+                         ("batch", "/1/1/2/1", ["T01", "T02"]))
+
     def test_review_proposes_a_bounded_ladder_and_distinct_count_and_time_limits(self):
         self.script(sampler() + sampler("POST"))
         options = self.options("T01", "T02")
@@ -242,6 +314,44 @@ class OfflineRunner(unittest.TestCase):
         self.assertEqual(plan["origin"], "http://127.0.0.1:123")
         self.script(sampler(extra='<stringProp name="HTTPSampler.protocol">file</stringProp>'))
         self.assertFalse(preflight.inspect_jmx(self.source)["targets"][0]["eligible"])
+
+    def test_conflicting_defaults_never_approve_either_port_unless_sampler_pins_it(self):
+        other = 8081 if self.port != 8081 else 8082
+        override = f'<stringProp name="HTTPSampler.port">{self.port}</stringProp>'
+        self.script(sampler() + sampler(extra=override), http_defaults("port", other))
+        for port in (self.port, other):
+            with self.subTest(port=port), self.assertRaisesRegex(ValueError, "默认值"):
+                preflight.make_plan(self.source, self.options(origin=f"http://127.0.0.1:{port}"))
+        self.assertEqual([t["eligible"] for t in preflight.inspect_jmx(self.source)["targets"]], [False, True])
+        preflight.make_plan(self.source, self.options("T02"))
+        for harmless in (http_defaults("port", self.port), http_defaults("port", other, enabled=False)):
+            self.script(sampler(), harmless)
+            preflight.make_plan(self.source, self.options())
+
+    def test_routing_defaults_cannot_hide_conflicts_or_enable_dynamic_redirects(self):
+        req = sampler().replace('<boolProp name="HTTPSampler.follow_redirects">true</boolProp>', '')
+        for field, first, second in (("follow_redirects", "true", "false"),
+                                     ("auto_redirects", "true", "false"),
+                                     ("proxyPort", "8888", "8889"),
+                                     ("proxyScheme", "http", "https"),
+                                     ("proxyHost", "localhost", "127.0.0.1")):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "冲突"):
+                self.script(req, http_defaults(field, first) + http_defaults(field, second))
+                preflight.make_plan(self.source, self.options())
+        self.script(sampler(), http_defaults("follow_redirects", "true") + http_defaults("follow_redirects", "false"))
+        preflight.make_plan(self.source, self.options())
+        (self.root / "input.csv").write_text("true\n", encoding="utf-8")
+        self.script(req, csv_data() + http_defaults("follow_redirects", "${item}"))
+        with self.assertRaisesRegex(ValueError, "重定向"):
+            preflight.make_plan(self.source, self.options())
+
+    def test_only_sampler_overrides_can_hide_an_unresolved_default_variable(self):
+        timeout = '<stringProp name="HTTPSampler.connect_timeout">500</stringProp>'
+        defaults = http_defaults("connect_timeout", "${missing}") + http_defaults("connect_timeout", 500)
+        self.script(sampler() + sampler(extra=timeout), defaults)
+        with self.assertRaisesRegex(ValueError, "变量"):
+            preflight.make_plan(self.source, self.options())
+        preflight.make_plan(self.source, self.options("T02"))
 
     def test_approval_digest_binds_inputs_effective_criteria_and_csv_content(self):
         self.script(sampler() + sampler("POST"), csv_data())

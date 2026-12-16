@@ -23,16 +23,29 @@ def origin(value, *, has_path=False):
         raise ValueError("请指定唯一的 HTTP(S) 目标环境，仅含协议、主机和可选端口。") from None
 
 
+class ConflictingDefaults(ValueError):
+    """The sampler leaves a field to multiple incompatible HTTP defaults."""
+
+
 def endpoint(request, configs):
     def effective(key, default=""):
-        for item in [request, *reversed(configs)]:
-            value = item.get("HTTPSampler." + key)
-            if value:
-                return value
-        return default
+        name = "HTTPSampler." + key
+        if value := request.get(name):
+            return value
+        # Never guess which default JMeter will merge first.
+        values = {item.get(name) for item in configs}
+        values.discard("")
+        if len(values) > 1:
+            raise ConflictingDefaults
+        return next(iter(values), default)
 
     if any(effective(flag, "false").lower() != "false" for flag in ("auto_redirects", "image_parser")):
         raise ValueError
+    if effective("follow_redirects", "false").lower() not in ("false", "true"):
+        raise ValueError
+    for field in ("proxyScheme", "proxyPort", "proxyUser", "proxyPass"):
+        if "${" in effective(field):
+            raise ValueError
     if (effective("proxyHost") or effective("FILE_NAME")
             or effective("implementation") not in ("", "HttpClient4")):
         raise ValueError
