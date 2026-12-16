@@ -48,6 +48,9 @@ def _watch(process, stage, reader, on_summary, stop, deadline):
     # Tail a regular file, not a blocking pipe. JMeter may be silent for minutes.
     pending = b""
     try:
+        # The no-summary window starts with the JVM, not during copy preparation or javac.
+        if started := getattr(on_summary, "started", None):
+            started()
         while True:
             code = process.poll()
             if on_summary:
