@@ -1,0 +1,10 @@
+{
+  "origin": "http://127.0.0.1:18080",
+  "selected": ["T01"],
+  "repeatable": ["T01"],
+  "start": 1,
+  "end": 1,
+  "duration": 3,
+  "ramp": 0,
+  "limits": {"coarse": 1, "fine": 0, "repeat": 1}
+}
