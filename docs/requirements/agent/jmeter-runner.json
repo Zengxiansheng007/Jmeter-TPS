@@ -1,0 +1,393 @@
+{
+  "format_version": "1.0",
+  "human_prd": {
+    "document_id": "jmeter-runner",
+    "content_version": "v1.1",
+    "path": "../jmeter-runner.md",
+    "status_ref": "../jmeter-runner.md#doc-status",
+    "sha256": "4f96ea3be13dac5949716e3243860a22df93e0f6c8fe35ff01686f243b681308"
+  },
+  "checks": [
+    {
+      "check_id": "CHK-001",
+      "stage": "离线检查",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-001"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-001"
+      ],
+      "inputs": [
+        "同一份多请求 JMX",
+        "仅检查、执行缺参和仅编写三条指令"
+      ],
+      "method": [
+        "在相同工作目录用三条独立指令触发，比较技能选择、预检反馈及最后一个动作",
+        "核对对话时间段内本机接收端的记录"
+      ],
+      "capture": [
+        "脱敏对话与候选清单",
+        "接收端计数记录"
+      ]
+    },
+    {
+      "check_id": "CHK-002",
+      "stage": "离线检查",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-002"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-002"
+      ],
+      "inputs": [
+        "脱敏的双接口脚本",
+        "禁用、共用和单项依赖三种变体",
+        "断言缺失变体"
+      ],
+      "method": [
+        "保留同一脚本副本，仅切换 CSV 启用情况及变量是否仍被引用，单独测试断言缺失",
+        "将作用范围、报告的问题位置、候选名单与原文件摘要对照"
+      ],
+      "capture": [
+        "各变体预检清单",
+        "文件摘要对照"
+      ]
+    },
+    {
+      "check_id": "CHK-004",
+      "stage": "离线检查",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-004"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-004"
+      ],
+      "inputs": [
+        "同一批次的宽范围和短预算两份输入"
+      ],
+      "method": [
+        "在相同起点和上限下核对原步长与建议步长，逐档对照建议清单",
+        "缩短整批可用时间，查看计划中的复验余量、其他耗时和冲突提示"
+      ],
+      "capture": [
+        "变更前后的计划表及预算提示"
+      ]
+    },
+    {
+      "check_id": "CHK-003",
+      "stage": "受控验证",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-003"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-003"
+      ],
+      "inputs": [
+        "本机模拟目标和已预检脚本",
+        "同一计划的待批准、已批准及范围变更记录"
+      ],
+      "method": [
+        "将授权时间与首笔请求时间对齐，核实计划内选档时的对话次数",
+        "在计划内和超出范围两种情形分别记录请求目标、档位与批准记录"
+      ],
+      "capture": [
+        "计划版本与批准记录",
+        "分阶段的接收记录"
+      ]
+    },
+    {
+      "check_id": "CHK-005",
+      "stage": "受控验证",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-005"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-005"
+      ],
+      "inputs": [
+        "一次循环的多请求原件",
+        "相对路径数据文件和模拟接收端"
+      ],
+      "method": [
+        "保留原件执行前后的内容摘要，用 JMeter 打开运行副本",
+        "对照请求配置、实际接收目标及各次执行的时间线"
+      ],
+      "capture": [
+        "原件对比",
+        "本机副本路径及界面核对记录",
+        "脱敏接收记录"
+      ]
+    },
+    {
+      "check_id": "CHK-006",
+      "stage": "受控验证",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-006"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-006"
+      ],
+      "inputs": [
+        "脱敏双查询计划",
+        "正常响应及业务断言失败的模拟响应"
+      ],
+      "method": [
+        "在受控环境分别完成正常和单项失败路径",
+        "对齐各次引擎启动、接口标识、试跑记录和排名清单"
+      ],
+      "capture": [
+        "执行顺序记录",
+        "试跑与各正式档样本标签对照"
+      ]
+    },
+    {
+      "check_id": "CHK-007",
+      "stage": "离线检查",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-007"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-007"
+      ],
+      "inputs": [
+        "原生统计表及配套 JSON",
+        "同显示精度不同原值的脱敏样例",
+        "调整过百分位配置的样例"
+      ],
+      "method": [
+        "以批次和目标标签匹配统计行，核对原生列名、百分位配置与 JSON 字段",
+        "使用两份页面精度相同但原值不同的报告，检查排序、图表读数和汇总展示",
+        "核对指标读取路径、原始字段映射与报告生成记录"
+      ],
+      "capture": [
+        "同档 report/statistics.json 与原生 HTML 列名、显示读数对照",
+        "对应目标的汇总链接和排序位置"
+      ]
+    },
+    {
+      "check_id": "CHK-012",
+      "stage": "离线检查",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-012"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-012"
+      ],
+      "inputs": [
+        "完整的脱敏同档 JTL",
+        "缺整份报告、已有报告缺字段、生成失败三个隔离目录"
+      ],
+      "method": [
+        "使用隔离的完整结果副本模拟未生成报告，再使用已生成但缺关键值的副本",
+        "核对生成程序、输出位置、汇总跳转目标、失败提示与同期接收端记录"
+      ],
+      "capture": [
+        "恢复前后目录清单",
+        "诊断摘要、报告链接与业务请求计数"
+      ]
+    },
+    {
+      "check_id": "CHK-008",
+      "stage": "离线检查",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-008"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-008"
+      ],
+      "inputs": [
+        "阈值正好相等、略微超出、少样本和零样本的报告样例",
+        "混入其他目标及提前结束的执行记录",
+        "带接口例外和可选样本下限的确认单"
+      ],
+      "method": [
+        "对照临界值相等、原值略超但显示相同、证据无效三类记录的排名资格",
+        "保持样本不变，分别启用、取消最低样本数，并检查接口覆盖项的生效范围"
+      ],
+      "capture": [
+        "逐档判定清单",
+        "未入选原因和接口覆盖记录"
+      ]
+    },
+    {
+      "check_id": "CHK-009",
+      "stage": "受控验证",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-009"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-009"
+      ],
+      "inputs": [
+        "普通超标、中间峰值、首档超标、到顶增长四组受控结果",
+        "各组已确认的并发边界和细测预算"
+      ],
+      "method": [
+        "按档提供受控结果，记录每次选择和余量",
+        "用缩小后的额度和相邻整数并发重放选档判断"
+      ],
+      "capture": [
+        "各场景的档位序列、停止理由和未测区间"
+      ]
+    },
+    {
+      "check_id": "CHK-010",
+      "stage": "受控验证",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-010"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-010"
+      ],
+      "inputs": [
+        "原值相同、仅显示相同的候选组",
+        "门槛两侧及正好等于门槛的复验报告",
+        "充足和耗尽两种额度"
+      ],
+      "method": [
+        "对比真实并列与仅页面显示相同的两组候选顺序",
+        "在复验临界值和剩余次数不同的组合下，回查首次、复验与递补的原生报告位置"
+      ],
+      "capture": [
+        "候选顺序、额度消耗及递补记录",
+        "各候选首次与复验报告在批次中的相对位置"
+      ]
+    },
+    {
+      "check_id": "CHK-011",
+      "stage": "受控验证",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-011"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-011"
+      ],
+      "inputs": [
+        "带时间标记的区间、累计、长时间空白及临界百分比样例",
+        "单接口与共享环境两种故障情境",
+        "用户停止和预算提前到限场景"
+      ],
+      "method": [
+        "在本机受控环境分别提供区间行、区间与累计行混排、长时间缺失三组时间线",
+        "核对超时前一秒及触发时点，分别记录停止请求和实际结束时刻",
+        "对照用户停止、预算用尽及共享故障时其他接口的状态"
+      ],
+      "capture": [
+        "已脱敏的区间和累计摘要时间线",
+        "停止请求及实际结束记录",
+        "批次内其他接口的调度状态"
+      ]
+    },
+    {
+      "check_id": "CHK-013",
+      "stage": "受控验证",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-013"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-013"
+      ],
+      "inputs": [
+        "带已完成接口和中断接口的历史批次",
+        "原计划、修改后的输入和剩余授权记录"
+      ],
+      "method": [
+        "分别模拟原件未变与原件有变化的恢复请求",
+        "按批次核对授权时点、试跑记录和剩余额度"
+      ],
+      "capture": [
+        "旧批次保留证据",
+        "新旧计划及执行记录对照"
+      ]
+    },
+    {
+      "check_id": "CHK-014",
+      "stage": "受控验证",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-014"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-014"
+      ],
+      "inputs": [
+        "多接口批次的进行中、递补、暂停和完成状态",
+        "对话反馈与本机报告目录"
+      ],
+      "method": [
+        "依次查看部分完成、暂停和完成时的页面及同一时刻的对话反馈",
+        "从递补记录逐条打开两组候选的首次与复验档，按批次号、接口和档位标识比对"
+      ],
+      "capture": [
+        "离线汇总各状态的页面快照",
+        "按阶段记录的通知及每个原生报告入口的落点"
+      ]
+    },
+    {
+      "check_id": "CHK-015",
+      "stage": "离线检查",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-015"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-015"
+      ],
+      "inputs": [
+        "不同并发、同档复验和接口阈值覆盖的原生报告",
+        "尚未观察到峰值的结果组"
+      ],
+      "method": [
+        "逐个检查图例、横轴、阈值线和各数据点对应的原生字段",
+        "追溯分析文字引用的实测档位"
+      ],
+      "capture": [
+        "三张图及对应行引用",
+        "限制说明与分析片段"
+      ]
+    },
+    {
+      "check_id": "CHK-016",
+      "stage": "受控验证",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-016"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-016"
+      ],
+      "inputs": [
+        "本机临时输出位置和两个同名计划批次",
+        "带虚构可识别标记的受控样例"
+      ],
+      "method": [
+        "对比两批次目录快照并沿链接检查归属",
+        "核对每档存档与实际执行记录，在摘要与链接中查找测试标记"
+      ],
+      "capture": [
+        "批次目录快照和实际执行文件清单",
+        "脚本原件对照记录及脱敏检查结论"
+      ]
+    },
+    {
+      "check_id": "CHK-017",
+      "stage": "分阶段验收",
+      "requirement_refs": [
+        "../jmeter-runner.md#REQ-017"
+      ],
+      "acceptance_refs": [
+        "../jmeter-runner.md#AC-017"
+      ],
+      "inputs": [
+        "用户指定的本地脚本及其版本记录",
+        "同结构脱敏副本和可控服务",
+        "另行确认的真实测试计划与执行许可"
+      ],
+      "method": [
+        "依次整理离线、模拟、实际三份证据及授权状态，核对脚本版本和阶段归属",
+        "对照原件与副本、实际参数、请求隔离和报告引用，按阶段登记结果及缺失证据"
+      ],
+      "capture": [
+        "三阶段独立验收记录",
+        "本机证据引用与已脱敏的差异说明"
+      ]
+    }
+  ]
+}
